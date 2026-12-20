@@ -1,14 +1,13 @@
 ConstraintEditor.Halos				= {}
-ConstraintEditor.HoveredConstr	= { ID = -1, Type = "" } -- for the stool
+ConstraintEditor.HoveredConstr		= { ID = -1, Type = "" } -- for the stool
 ConstraintEditor.HiddenConstrTypes	= {}
 
+local HUDEnabledCache
 
-hook.Add( "PreDrawHalos", "AddPropHalos", function()
 
-	local weapon = LocalPlayer():GetActiveWeapon()
-	if ( not IsValid(weapon) ) or ( weapon:GetClass() ~= "gmod_tool" ) then return end
-	local tool = LocalPlayer():GetTool()
-	if not tool or tool.Mode ~= ConstraintEditor.Mode then return end
+hook.Add( "PreDrawHalos", "constraint_editor_halos", function()
+
+	if not HUDEnabledCache then return end
 
 	for col, entities in pairs( ConstraintEditor.Halos ) do
 		halo.Add( entities, col, 3, 3, 5, true, true )
@@ -62,8 +61,30 @@ local constrTypeDisplays = {
 }
 
 
-function ConstraintEditor.DrawHUD( constrTypeDisplay, showIDs, showBeams, showHalos, beamWidthMin, iconSize )
+hook.Add( "PreDrawViewModels", "constraint_editor_hud", function() ConstraintEditor.DrawHUD() end )
 
+
+function ConstraintEditor.DrawHUD()
+
+	HUDEnabledCache		= false
+	local ply			= LocalPlayer()
+	local tool			= ply:GetTool( ConstraintEditor.Mode )
+	if not tool then return end
+
+	if not tool:GetClientBool( "hud_always_show" ) then
+		local weapon		= ply:GetActiveWeapon()
+		local curTool		= ply:GetTool()
+		local holdingTool	= weapon:IsValid() and weapon:GetClass() == "gmod_tool" and curTool == tool
+		if not holdingTool then return end
+	end
+	HUDEnabledCache = true
+
+	local constrTypeDisplay				= tool:GetClientInfo( "hud_constr_type_display" )
+	local showIDs						= tool:GetClientBool( "hud_show_ids" )
+	local showBeams						= tool:GetClientBool( "hud_show_lines" )
+	local showHalos						= tool:GetClientBool( "hud_show_halos" )
+	local beamWidthMin					= tool:GetClientNumber( "hud_beam_width_min" )
+	local iconSize						= tool:GetClientNumber( "hud_icon_size" )
 	ConstraintEditor.HoveredConstr.ID	= -1
 	ConstraintEditor.HoveredConstr.Type	= ""
 	ConstraintEditor.Halos				= {}
@@ -87,7 +108,7 @@ function ConstraintEditor.DrawHUD( constrTypeDisplay, showIDs, showBeams, showHa
 		for constrID, constrData in pairs( constrDatas ) do
 
 			local entities, positions = extractEntAndPosData( constrType, constrData )
-			if not entities[1] then return end
+			if not ( entities and entities[1] ) then return end
 
 			local isEdited	= editedConstrIDs[constrID]
 			local weight	= isEdited and 3 or 1
@@ -123,8 +144,6 @@ function ConstraintEditor.DrawHUD( constrTypeDisplay, showIDs, showBeams, showHa
 	if showIDs or showConstrType then
 		sortByDepthAndFindHoveredConstr( hud3DConstrsData, hud2DConstrsData, iconSize )
 	end
-
-	cam.Start3D()
 
 	for constrType, constrDatas in pairs( ConstraintEditor.constrs ) do
 
@@ -178,7 +197,7 @@ function ConstraintEditor.DrawHUD( constrTypeDisplay, showIDs, showBeams, showHa
 
 				render.EndBeam()
 
-				render.OverrideDepthEnable( false)
+				render.OverrideDepthEnable( false )
 
 			end
 
@@ -239,9 +258,9 @@ function ConstraintEditor.DrawHUD( constrTypeDisplay, showIDs, showBeams, showHa
 
 	end
 
-	cam.End3D()
-
 	if not ( showIDs or showConstrTypeAsText ) then return end
+
+	 cam.Start2D()
 
 	for i, hud2DConstrData in pairs( hud2DConstrsData ) do
 
@@ -264,6 +283,8 @@ function ConstraintEditor.DrawHUD( constrTypeDisplay, showIDs, showBeams, showHa
 		)
 
 	end
+
+	cam.End2D()
 
 end
 

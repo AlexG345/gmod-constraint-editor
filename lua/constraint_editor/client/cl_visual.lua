@@ -46,5 +46,5 @@ for i, constrType in ipairs( constrTypes ) do
 	local hue			= ( - 0 + ( i - 1 ) * hueStep ) % 360
 	data.lineColor		= HSVToColor( hue, 0.55, 0.95 )
 	data.lineColor.a	= 180
-	data.iconColor		= HSVToColor( hue, 0.5, 1 )
+	-- data.iconColor		= HSVToColor( hue, 0.5, 1 )
 end

@@ -40,8 +40,8 @@ function ConstraintEditor.FindConstrsLinkedToEnts( entities, constrType )
 		for _, constrTable in ipairs( c ) do
 			local constr = constrTable.Constraint
 			if constr and not found[constr] then
-				constrs[#constrs + 1] = constrTable
-				found[constr] = true
+				constrs[#constrs + 1]	= constr
+				found[constr]			= true
 			end
 		end
 	end

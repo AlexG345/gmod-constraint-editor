@@ -97,10 +97,18 @@ function ConstraintEditor.UnregisterConstrIDs( constrIDs, plys )
 
 	local unregistered = next( constrIDs ) ~= nil
 	if not unregistered then return end
+	local constrs = ConstraintEditor.constrs
 
 	if not plys then
 		for constrID, _ in pairs( constrIDs ) do
-			ConstraintEditor.constrs[constrID] = nil
+
+			local constr		= constrs[constrID]
+			constrs[constrID]	= nil
+
+			if IsValid( constr ) then
+				ConstraintEditor.RemoveCallOnRemove( constr )
+			end
+
 		end
 	end
 

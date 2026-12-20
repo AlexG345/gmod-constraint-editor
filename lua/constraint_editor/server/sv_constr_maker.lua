@@ -379,7 +379,7 @@ local function removeOldConstrIfNeeded( constr, newConstrData )
 end
 
 
--- Create a constraint like the vanilla duplicator does
+-- Create a constraint like the vanilla duplicator does + error message in chat
 --
 -- Arguments:
 --	factory (function): The function to be called to create the constraint
@@ -394,10 +394,27 @@ end
 -- TODO: check if it's necessary to return more (e.g. for hydraulic constraint there can be 4 return values: phys_spring, keyframe_rope, gmod_winch_controller, phys_slideconstraint)
 local function createConstrBlindly( factory, constrData, ply, constrType )
 	local ok, constr, rope = pcall( factory, unpack( constrData, 1, #constrData ) )
-	-- print( ok, constr, rope, "error:", ply and not (ok and constr), "type:", constrType)
+
 	if ply and not ( ok and constr ) then
-		ply:ChatPrint( "Constraint Editor - ERROR: Failed to create " .. constrType or "unknown type" .. " constraint properly!" )
+
+		constrType			= constrType or constrData.Type or "unknown type"
+		local constrID		= constrData.constrID
+		local action		= ( constrID and "recreate " or "create " ) .. constrType .. " constraint" .. ( constrID and ( " [" .. constrID .. "]" ) or "" )
+
+		if ok then
+			if constr == nil then
+				ply:ChatPrint( "Constraint Editor (ERROR): Failed to " .. action .. " because its values would make it visually and physically do nothing!" )
+			else
+				ply:ChatPrint(
+					"Constraint Editor (ERROR): Failed to " .. action .. " due to wrong new properties"
+					.. ( ( constrType == "Weld" or constrType == "NoCollide" ) and " or redundancy with another constraint!" or "!" )
+				)
+			end
+		else
+			ply:ChatPrint( "Constraint Editor (ERROR): Failed to " .. action .. " for unknown reasons!" )
+		end
 	end
+
 	return constr, rope
 end
 
@@ -563,7 +580,11 @@ function ConstraintEditor.CreateConstrsFromConstrs( constrs, newConstrData, ply,
 		-- TODO BUG IMPORTANT: the line below causes constraints tied to make spherical ents to revert to their unchanged entities
 		if restoreBehavior and isChanged then restoreConstrBehaviorAfterEntsChange( constrData, newConstrDataCopy, BuildDupeInfo, transferMode ) end
 
-		removeOldConstrIfNeeded( constr, newConstrDataCopy )
+		if delete then
+			removeOldConstrIfNeeded( constr, newConstrDataCopy )
+		end
+
+		newConstrDataCopy.constrID = constrData.constrID
 
 		constrsReplacements[constr] = ConstraintEditor.CreateConstr( newConstrDataCopy, BuildDupeInfo, desc.Func, ply, not delete, not delete )
 
@@ -592,7 +613,8 @@ function ConstraintEditor.ReplaceConstrs( constrsReplacements, ply, delete, setE
 		net.Send( ply )
 	end
 
-	local newConstrs = {}
+	local newConstrs	= {}
+	local unregisterNow	= delete and setEdited
 
 	for constr, newConstr in pairs( constrsReplacements ) do
 
@@ -604,12 +626,21 @@ function ConstraintEditor.ReplaceConstrs( constrsReplacements, ply, delete, setE
 			newConstrs[newConstrID] = true
 		end
 
-
 		if delete then
-			-- CallOnRemove will handle removing this constr from the system
 			constr:Remove()
 		end
 
+		if unregisterNow then
+			ConstraintEditor.UnregisterConstrQueue[constr:GetCreationID()] = true
+		end
+
+	end
+
+	if unregisterNow then
+		-- If we don't do this manually, CallOnRemove will handle removing this constr from the system 2 ticks later
+		-- This causes unintended behavior (for example, a player will, for at least a tick, have his selection become
+		-- twice as big upon updating some constraints, which might trigger the max selection warning clientside)
+		ConstraintEditor.UnregisterQueuedConstraints()
 	end
 
 	if setEdited then

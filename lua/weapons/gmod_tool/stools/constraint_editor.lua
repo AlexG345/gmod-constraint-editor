@@ -41,6 +41,7 @@ if CLIENT then
 		["hud_icon_size"]			= 12,
 		["transfer_mode"]			= 1,
 		["transfer_delete"]			= 1,
+		["hud_always_show"]			= 0,
 	}
 
 	local t = "tool." .. mode .. "."
@@ -153,8 +154,13 @@ function TOOL.BuildCPanel( cPanel )
 			draw.RoundedBoxEx( 8, 0, hh, w, h - hh + 5, bgcol, false, false, true, true )
 		end
 
-		settingsDForm:CheckBox( "Show entities' halos",				mode .. "_hud_show_halos" )
-		settingsDForm:CheckBox( "Show constraints' IDs",		mode .. "_hud_show_ids" )
+		settingsDForm:CheckBox(
+			"Always show",
+			mode .. "_hud_always_show"
+		):SetTooltip( "Show the HUD even when not holding the tool" )
+
+		settingsDForm:CheckBox( "Show entities' halos", mode .. "_hud_show_halos" )
+		settingsDForm:CheckBox( "Show constraints' IDs", mode .. "_hud_show_ids" )
 		local showLinesCheckBox = settingsDForm:CheckBox( "Show constraints' lines",	mode .. "_hud_show_lines" )
 
 		local linesWidthSlider	= settingsDForm:NumSlider( "Minimum constraint lines width", mode .. "_hud_beam_width_min", 0.4, 20, 1 )
@@ -207,16 +213,3 @@ end
 -- 		print( FrameTime() )
 -- 	end
 -- end
-
-function TOOL:DrawHUD()
-
-	ConstraintEditor.DrawHUD(
-		self:GetClientInfo("hud_constr_type_display"),
-		self:GetClientBool("hud_show_ids"),
-		self:GetClientBool("hud_show_lines"),
-		self:GetClientBool("hud_show_halos"),
-		self:GetClientNumber("hud_beam_width_min"),
-		self:GetClientNumber("hud_icon_size")
-	)
-
-end
