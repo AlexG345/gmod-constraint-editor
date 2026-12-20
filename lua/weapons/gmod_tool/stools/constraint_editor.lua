@@ -33,14 +33,14 @@ if CLIENT then
 	}
 
 	TOOL.ClientConVar = {
-		["hud_constr_type_lod"]	= 3,
-		["hud_show_ids"]		= 1,
-		["hud_show_lines"]		= 1,
-		["hud_show_halos"]		= 1,
-		["hud_beam_width_min"]	= 1,
-		["hud_icon_size"]		= 12,
-		["transfer_mode"]		= 1,
-		["transfer_delete"]		= 1,
+		["hud_constr_type_display"]	= "name",
+		["hud_show_ids"]			= 1,
+		["hud_show_lines"]			= 1,
+		["hud_show_halos"]			= 1,
+		["hud_beam_width_min"]		= 1,
+		["hud_icon_size"]			= 12,
+		["transfer_mode"]			= 1,
+		["transfer_delete"]			= 1,
 	}
 
 	local t = "tool." .. mode .. "."
@@ -55,9 +55,8 @@ if CLIENT then
 	l( "desc", "Edit any constraint." )
 	l( "0" )
 	l( "left0", "Select an entity, letting you see its constraints" )
-	l( "left", "Set selection to a single constraint/entity" )
-	l( "left_shift", "+ " .. ( input.LookupBinding( "+speed" ) or "Sprint" ) .. ": Select or unselect a constraint/entity without clearing your selection" )
-	-- l( "shift", "Press " .. ( input.LookupBinding( "+speed" ) or "Sprint" ) .. " to not clear selection on left click" )
+	l( "left", "Set selection to a single constraint or entity" )
+	l( "left_shift", "+ " .. ( input.LookupBinding( "+speed" ) or "Sprint" ) .. ": Add/remove from selection a single constraint or entity" )
 	l( "right", "Delete the constraint you're looking at, or clear your selection" )
 	l( "right_shift", "+ " .. ( input.LookupBinding( "+speed" ) or "Sprint" ) .. ": Unselect all constraints linked to the entity you're looking at" )
 	l( "reload1", "Transfer all constraints from your entity selection to the entity you're looking at" )
@@ -123,7 +122,7 @@ end
 
 local conVars = CLIENT and TOOL:BuildConVarList() or nil
 
---bind f5 "lua_run_cl print(Entity(1):GetTool('constraint_editor'):RebuildControlPanel())"
+
 function TOOL.BuildCPanel( cPanel )
 
 	local t = "tool." .. mode .. "."
@@ -165,24 +164,24 @@ function TOOL.BuildCPanel( cPanel )
 		end
 
 
-		local constrTypeLODComboBox, constrTypeLabel = settingsDForm:ComboBox( "Constraints types' display: ", mode .. "_hud_constr_type_lod" )
+		local constrTypeDisplayComboBox, constrTypeLabel = settingsDForm:ComboBox( "Constraints types' display: ", mode .. "_hud_constr_type_display" )
 			constrTypeLabel:SetWide( 140 )
-			constrTypeLODComboBox:SetTall( 20 )
-			constrTypeLODComboBox:Dock( TOP )
-			constrTypeLODComboBox:SetSortItems( false )
-			constrTypeLODComboBox:AddChoice( "Hidden", 0, false, "icon16/cross.png" )
-			constrTypeLODComboBox:AddChoice( "Icons", 1, false, "icon16/color_swatch.png" )
-			constrTypeLODComboBox:AddChoice( "Abbreviated names", 2, false, "icon16/style.png" )
-			constrTypeLODComboBox:AddChoice( "Entire names", 3, false, "icon16/style_add.png" )
+			constrTypeDisplayComboBox:SetTall( 20 )
+			constrTypeDisplayComboBox:Dock( TOP )
+			constrTypeDisplayComboBox:SetSortItems( false )
+			constrTypeDisplayComboBox:AddChoice( "Hidden", "", false, "icon16/cross.png" )
+			constrTypeDisplayComboBox:AddChoice( "Icons", "icon", false, "icon16/color_swatch.png" )
+			constrTypeDisplayComboBox:AddChoice( "Abbreviated names", "abbr", false, "icon16/style.png" )
+			constrTypeDisplayComboBox:AddChoice( "Entire names", "name", false, "icon16/style_add.png" )
 
 		local iconSizeSlider = settingsDForm:NumSlider( "Constraints types' icon size", mode .. "_hud_icon_size", 1, 20, 1 )
 
 		-- This is done like that and not with OnSelect because OnSelect
 		-- does not handle convar changes done without using the combo box
-		local oSV = constrTypeLODComboBox.SetValue
-		function constrTypeLODComboBox:SetValue( value )
+		local oSV = constrTypeDisplayComboBox.SetValue
+		function constrTypeDisplayComboBox:SetValue( value )
 			oSV( self, value )
-			iconSizeSlider:SetEnabled( value == self:GetOptionTextByData( 1 ) )
+			iconSizeSlider:SetEnabled( value == self:GetOptionTextByData( "icon" ) )
 		end
 
 	local transferModeComboBox = cPanel:ComboBox( "Entity transfer:", mode .. "_transfer_mode" )
@@ -194,34 +193,25 @@ function TOOL.BuildCPanel( cPanel )
 	local constrBrowser = vgui.Create( "constraint_editor_constraint_browser" )
 	cPanel:AddItem( constrBrowser )
 
-	--[[
-	local p = vgui.Create( "DSizeToContents", cPanel )
-		cPanel:AddItem(p)
-		local constrBrowser = p:Add( "constraint_editor_constraint_browser" )
-			constrBrowser:SetSize( 250, 650 )
-	]]
-		--constrBrowser.constraintTree:SortConstrTypes()
 	cPanel.constrBrowser = constrBrowser
 
 	cPanel:InvalidateChildren( true )
 
 end
 
---[[
 -- TODO: Check if freeze is produced only clientside when clicking on ent with lots of constraints
 -- It seems to be the case but i'm unsure if i need to check FrameTime or engine.TickInterval or something else serverside.
 -- Also need to check if freeze happens on other clients
-function TOOL:Think()
-	if FrameTime() > 0.02 then
-		print( FrameTime() )
-	end
-end
-]]
+-- function TOOL:Think()
+-- 	if FrameTime() > 0.02 then
+-- 		print( FrameTime() )
+-- 	end
+-- end
 
 function TOOL:DrawHUD()
 
 	ConstraintEditor.DrawHUD(
-		self:GetClientNumber("hud_constr_type_lod"),
+		self:GetClientInfo("hud_constr_type_display"),
 		self:GetClientBool("hud_show_ids"),
 		self:GetClientBool("hud_show_lines"),
 		self:GetClientBool("hud_show_halos"),

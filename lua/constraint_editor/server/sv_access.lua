@@ -16,7 +16,14 @@
 function ConstraintEditor.AccessEntity( ply, ent, button )
 
 	button = button or 1
-	return ply and isentity( ent ) and ( ent:IsValid() or ( ply:IsAdmin() and ent:IsWorld() ) ) and hook.Run( "CanTool", ply, { Entity = ent }, ConstraintEditor.Mode, button ) and ent or false
+	return (
+		ply
+		and isentity( ent )
+		and ( ent:IsValid() or ( ply:IsAdmin() and ent:IsWorld() ) )
+		and hook.Run( "CanTool", ply, { Entity = ent }, ConstraintEditor.Mode, button )
+		and ent
+		or false
+	)
 
 end
 

@@ -148,7 +148,7 @@ local function getNetConstrs( ply, constrCount )
 end
 
 
--- Different stuff is done depending on the net tag received from the client:
+-- Different stuff is done depending on the net tag received from clients:
 ConstraintEditor.netFunctions = {
 
 	[NT.CLEAR_ENTITY_SELECTION] = function( ply )
@@ -256,6 +256,7 @@ ConstraintEditor.netFunctions = {
 	end,
 
 	-- This is mostly the same as above, but all constraints linked to the edited entities are affected instead.
+	-- TODO: this does not check how many constraints are affected, thus bypassing the max_edit cvar
 	[NT.TRANSFER_ALL_CONSTRS] = function( ply )
 
 		local newEnt	= ConstraintEditor.AccessEntity( ply, net.ReadEntity(), 3 )

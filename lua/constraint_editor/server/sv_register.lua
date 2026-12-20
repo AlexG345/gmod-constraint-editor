@@ -138,19 +138,32 @@ function ConstraintEditor.RegisterEditedEntity( ent, ply )
 	if not ConstraintEditor.AccessEntity( ply, ent, 1 ) then return end
 
 	local playerData = ConstraintEditor.GetOrCreatePlayerData( ply )
-	if playerData.editedEnts[ent] then return end
-	playerData.editedEnts[ent] = ent
 
-	local surfaceConstrsData, constrs = ConstraintEditor.GetEntSurfaceConstrsData( ent )
+	if playerData.editedEnts[ent] then return end
+
+	playerData.editedEnts[ent]	= ent
+	local constrs				= constraint.GetTable( ent )
+
+	do
+		local constrs2 = {}
+
+		for _, constr in pairs( constrs ) do
+			constr								= constr.Constraint
+			constrs2[constr:GetCreationID()]	= constr
+		end
+
+		constrs = constrs2
+	end
 
 	ConstraintEditor.RegisterConstrs( constrs )
 
 	if ConstraintEditor.NetStartWrite( NT.REGISTER_CONSTRS, ply ) then
-		net.WriteTable( surfaceConstrsData )
+		ConstraintEditor.NetWriteSurfaceConstrsData( constrs )
 		net.Send( ply )
 	end
 
 	local tool = ConstraintEditor.GetTool( ply )
+
 	if tool then tool:SetStage( 1 ) end
 
 end

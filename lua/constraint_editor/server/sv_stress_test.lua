@@ -10,26 +10,26 @@ function ConstraintEditor.StressTest()
 	ConstraintEditor.UnregisterConstrIDs({[100] = true})
 
 
-	local surfaceConstrsData = {}
+	-- local surfaceConstrsData = {}
 
-	local constrID = 1
-	for constrType, desc in pairs( duplicator.ConstraintType ) do
-		local t = {}
-		surfaceConstrsData[constrType] = t
+	-- local constrID = 1
+	-- for constrType, desc in pairs( duplicator.ConstraintType ) do
+	-- 	local t = {}
+	-- 	surfaceConstrsData[constrType] = t
 
-		local n = 1
-		for i = constrID, constrID + n - 1 do
-			t[i] = {}
-		end
-		constrID = constrID + n
-	end
+	-- 	local n = 1
+	-- 	for i = constrID, constrID + n - 1 do
+	-- 		t[i] = {}
+	-- 	end
+	-- 	constrID = constrID + n
+	-- end
 
-	PrintTable( surfaceConstrsData )
+	-- PrintTable( surfaceConstrsData )
 
-	if ConstraintEditor.NetStartWrite( NT.REGISTER_CONSTRS, ply ) then
-		net.WriteTable( surfaceConstrsData )
-		net.Send( ply )
-	end
+	-- if ConstraintEditor.NetStartWrite( NT.REGISTER_CONSTRS, ply ) then
+	-- 	net.WriteTable( surfaceConstrsData )
+	-- 	net.Send( ply )
+	-- end
 
 
 	if ConstraintEditor.NetStartWrite( NT.FILL_CONSTR_EDITOR, ply ) then

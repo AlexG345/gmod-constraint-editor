@@ -289,18 +289,18 @@ end
 
 
 -- Lets you replace the entities of multiple constraints while trying to preserve the constraints' behaviors (if they break by doing so, does nothing)
+-- This is used to transfer constraints.
 --
 -- Arguments:
--- entChange (table): Table whose keys are the replaced entities / constraint data entities' indexes and values the replacement (=new) entities:
+-- attachsChange (table): Table whose keys are the replaced entities / constraint data entities' indexes and values the new attachs (new entity and/or new bone):
 --	If the key is an entity, any occurence of that entity in the constraints data will be targetted
 --	If the key is 1 (resp. 2), the first (resp. second) entity in the constraints data will be targetted (with lower priority than entity key)
+-- constrs (table): Table who values are the targetted constraints
+-- ply (Player): Player responsible for this call
+-- delete (boolean): Delete the old constraints if the new ones are valid
 function ConstraintEditor.ChangeConstrsAttachs( attachsChange, constrs, ply, delete )
 
 	for _, constr in pairs( constrs ) do
-
-		if istable( constr ) then
-			constr = constr.Constraint
-		end
 
 		local constrData	= ConstraintEditor.GetConstrData( constr )
 		-- Do not remove this check: if the constraint is something like the slideconstraint for winches, it doesn't have a Type key, thus constrData will be nil.
@@ -341,11 +341,12 @@ function ConstraintEditor.ChangeConstrsAttachs( attachsChange, constrs, ply, del
 end
 
 
+---------------------------
+--  Constraint Creation  --
+---------------------------
 
-----------------------------------
---  Actual Constraint Creation  --
-----------------------------------
-
+-- For some constraints, only one can exist per entities and bones combination.
+-- This means that sometimes we have to remove the current constraints before "updating them" = creating new ones.
 local function removeOldConstrIfNeeded( constr, newConstrData )
 
 	local newConstrDataType = newConstrData.Type
@@ -361,18 +362,24 @@ local function removeOldConstrIfNeeded( constr, newConstrData )
 
 	for k, v in pairs( ent.Constraints ) do
 		if v == constr then
+			if constr.deleteonbreak and not newConstrData.deleteonbreak then
+				-- Without this ent1 still gets deleted on ent2 removal, though in some
+				-- unusual cases something else might've made ent2 delete ent1 on remove.
+				-- We ignore those cases here.
+				constr.Ent2:DontDeleteOnRemove( ent )
+			end
 			ent.Constraints[k] = nil
 			constr:Remove()
 			break
 		end
 	end
 
-	-- TODO: delete on break welds, updated to delete on break = false, still delete the 1st entity on 2nd entity removal
+
 
 end
 
 
--- Create a constraint like the duplicator does
+-- Create a constraint like the vanilla duplicator does
 --
 -- Arguments:
 --	factory (function): The function to be called to create the constraint
@@ -396,7 +403,8 @@ end
 
 
 -- Credits: based on Advanced Duplicator 2 (https://github.com/wiremod/advdupe2) CreateConstraintFromTable function
--- Recreate a constraint based on more complete data than just what's stored in constraint data. Assumes that no entity were changed.
+-- Create a constraint with usual arguments but also extra data dictating how the involved entities should be positioned before creating the constraint.
+-- This is basically like duping a constraint using advanced duplicator 2
 --
 -- Arguments:
 --	constrType (string): The (very optional) constraint type
@@ -412,8 +420,9 @@ end
 -- TODO: Check if 'redundant ent motion disabling' can be solved (won't have much impact)
 local function createConstrAccurate( constrType, constrData, BuildDupeInfo, duplicatorFunc, ply )
 
-	-- TODO BUG IMPORTANT: Spawn two barrels, use a rope between them, select barrel 1, transfer to barrel 2, then select barrel 2, transfer to barrel 1. Barrel 1 goes to barrel 2 pos.
-	-- IDEA: delete the whole code and restart from 0 since this error has literally no cause it's just here to annoy me as usual
+	-- TODO BUG IMPORTANT: (NOTE: this seems to be fixed now???)
+	-- 	Spawn two barrels, use a rope between them, select barrel 1, transfer to barrel 2,
+	-- 	then select barrel 2, transfer to barrel 1. Barrel 1 goes to barrel 2 pos.
 
 	local restoreMats, restoreMotions = ConstraintEditor.ApplyTransformsSavedAtConstrCreation( BuildDupeInfo, constrData )
 
@@ -435,9 +444,8 @@ local function createConstrAccurate( constrType, constrData, BuildDupeInfo, dupl
 end
 
 
--- Tries to create a new constraint, assuming no entity change must be handled.
--- Handles cleanup, undo, sandbox limits, wire hydraulics stuff, BuildDupeInfo, ...
--- Does not check at all if constrData is "safe".
+-- Create a constraint with usual arguments but also extra data dictating how the involved entities should be positioned before creating the constraint.
+-- Also handles sandbox stuff (limits, undo, cleanup) and wire hydraulic controllers
 --
 -- Arguments:
 --	constrData (table): Constraint data that must use string keys
@@ -459,16 +467,15 @@ function ConstraintEditor.CreateConstr( constrData, BuildDupeInfo, duplicatorFun
 		duplicatorFunc = desc.Func
 	end
 
-
 	---------- WIRE HYDRAULICS (S) ----------
 	-- Prevent the usage of a possibly nonexistent hydraulic controller.
+	-- TODO: This should probably be in the sanitize function but would be a bit less efficient?
 	local wireController
 	if constrType == "WireHydraulic" then
 		wireController = constrData.MyCrtl and Entity( constrData.MyCrtl )
 		constrData.MyCrtl = nil
 	end
 	---------- WIRE HYDRAULICS (E) ----------
-
 
 	local newConstr, newRope = createConstrAccurate( constrType, constrData, BuildDupeInfo, duplicatorFunc, ply )
 
@@ -510,10 +517,10 @@ end
 -- Does safety checks for the given constraint data, can optionally delete the old constraint, update players menu...
 
 -- Arguments:
---	constr (table | Entity): The existing constraint the new one will be based on
---	newConstrData (table): Constraint data for the new constraint
---	ply (Player): The player who's trying to create the new constraint
---	restoreBehavior (boolean): Only if true, tries to restore the constraint behavior despite any linked entity/entities change(s).
+--	constrs (table): The existing constraints the new ones will be based on
+--	newConstrData (table): Partial or full constraint data for the new constraints
+--	ply (Player): The player who's trying to create the new constraints
+--	restoreBehavior (boolean): Try to restore the constraint behavior despite transfering the constraints to other entities
 --	sanitize (boolean): Only if true, checks if entities inside newConstrData (arg) can be accessed by ply (arg)
 --	delete (boolean): Only if true, deletes the old constraint in case of successful creation of the new constraint
 --	setEdited (boolean): Only if true, makes ply (arg) edit the new constraint in case of its successful creation
@@ -521,30 +528,31 @@ function ConstraintEditor.CreateConstrsFromConstrs( constrs, newConstrData, ply,
 
 	if next( constrs ) == nil then return end
 
-	-- If the constraint was transferred between entities, try to preserve its behavior in some way.
+	-- If the constraints were "transferred" between entities, we might want to restore their behavior in some way.
 	local transferMode = 1
-	if ply then
-		local tool = ConstraintEditor.GetTool( ply )
-		transferMode = tool and tool:GetClientNumber( "transfer_mode", 1 ) or 1
+	if restoreBehavior and ply then
+		local tool		= ConstraintEditor.GetTool( ply )
+		transferMode	= tool and tool:GetClientNumber( "transfer_mode", 1 ) or 1
 	end
 
 	local constrsReplacements = {}
 
+	-- Don't let ply access entities he shouldn't
 	if sanitize then ConstraintEditor.SanitizeConstrData( newConstrData, ply ) end
 
 	for _, constr in pairs( constrs ) do
 
 		local constrData, desc = ConstraintEditor.GetConstrData( constr )
 
-		-- We need a copy of the new values for each constraint since most of the
-		-- time these have to be completed with the old values specific to each constraint
+		-- For each new constraint, we need a copy of the new data since it often
+		-- has to be completed with the old data specific to each constraint.
 		local newConstrDataCopy = {}
 		for k, v in pairs( newConstrData ) do
 			newConstrDataCopy[k] = v
 		end
 
-		-- Safety measures for constrData.
-		ConstraintEditor.TransformConstrDataKeys( newConstrDataCopy, desc, false, true ) -- Make sure we use str keys
+		-- Make sure we use str keys
+		ConstraintEditor.TransformConstrDataKeys( newConstrDataCopy, desc, false, true )
 
 		local isChanged = ConstraintEditor.CompleteConstrData( constrData, newConstrDataCopy, desc, ply )
 
@@ -567,26 +575,24 @@ function ConstraintEditor.CreateConstrsFromConstrs( constrs, newConstrData, ply,
 end
 
 
--- Replace (in the access system etc) an existing constraint with another existing one.
+-- Replace (in the access system etc) some constraints with other ones.
+-- All of the constraints must be of the same type.
 --
 -- Arguments
 --	constrsReplacements (table): Table whose keys are the constraints to be replaced and values the new ones
 --	ply (Player | nil): The player who supposedly owns newConstr (arg)
---	delete (boolean): Only if true, deletes the old constraint, and only if the replacement one is valid.
---	setEdited (boolean): Only if true, sets the new constraint as the currently edited one in the menu of ply (arg), and only if newConstr (arg) is valid.
+--	delete (boolean): Delete old constraints if the replacement ones are valid.
+--	setEdited (boolean): Make ply (but not other players) select each new valid constraint.
 function ConstraintEditor.ReplaceConstrs( constrsReplacements, ply, delete, setEdited )
 
 	if next( constrsReplacements ) == nil then return end
 
-	local surfaceConstrsData = ConstraintEditor.GetSurfaceConstrsData( constrsReplacements )
-
 	if ConstraintEditor.NetStartWrite( NT.REGISTER_CONSTRS, ply ) then
-		net.WriteTable( surfaceConstrsData )
+		ConstraintEditor.NetWriteSurfaceConstrsData( constrsReplacements )
 		net.Send( ply )
 	end
 
 	local newConstrs = {}
-	-- local deletedConstrs = {}
 
 	for constr, newConstr in pairs( constrsReplacements ) do
 
@@ -600,10 +606,8 @@ function ConstraintEditor.ReplaceConstrs( constrsReplacements, ply, delete, setE
 
 
 		if delete then
-			-- local constrID = constr:GetCreationID()
-			-- deletedConstrs[constrID] = true
-			-- ConstraintEditor.constrs[constrID] = nil
-			constr:Remove() -- TODO: the line above should be handled by the call on remove, do we keep it or not?
+			-- CallOnRemove will handle removing this constr from the system
+			constr:Remove()
 		end
 
 	end
@@ -615,8 +619,6 @@ function ConstraintEditor.ReplaceConstrs( constrsReplacements, ply, delete, setE
 		if ConstraintEditor.NetStartWrite( NT.SELECT_CONSTRS, ply ) then
 			ConstraintEditor.NetWriteConstrIDs( newConstrs )
 			net.WriteString( constrType )
-			-- TODO IMPORTANT: check if deselecting the constraints that are about to be deleted is truly needed
-			-- ConstraintEditor.NetWriteConstrIDs( deletedConstrs )
 			net.Send( ply )
 		end
 

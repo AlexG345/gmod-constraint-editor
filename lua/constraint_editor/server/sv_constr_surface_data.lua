@@ -1,135 +1,71 @@
+-- New all-in-one function since we always directly send surface constraint data to client and never use it elsewhere serverside
+function ConstraintEditor.NetWriteSurfaceConstrsData( constrs )
 
--- Surface constraints data is a table used for the menus and HUD clientside
--- It is structured like that (constraint type -> constraint creation ID -> information):
---
---	surfaceConstrsData = {
---		constrType_1 = {
---
---			constrID_1 = {
---				firstEntity, secondEntity, firstLocalPos, secondLocalPos, worldPos_1, worldPos_2, localAxis
---			},
---
---			etc...
---
---		},
---
---		etc...
---
---	}
-
-
-------------------------------------------
---  Surface Constraint(s) Data Getters  --
-------------------------------------------
-
-
--- Gets the surface constraint data associated with the given constraint
---
--- Arguments:
---	constr (table | Entity): The constraint we want information about
---
--- Returns:
---	(table): Surface constraint data associated with constr (arg)
---	constrType (string): The constraint type of constr (arg)
---	constrID (int): The creation ID of constr (arg)
-local function getSurfaceConstrData( constr )
-
-	if not constr then return end
-
-	local constrType	= constr.Type
-	local constrID		= constr.GetCreationID and constr:GetCreationID()
-
-	if constr.CEInvalid or not ( constrType and constrID and constr:IsValid() ) then return end
-
-	return {
-		constr.Ent1,
-		constr.Ent2 or constr.Ent4,
-		constr.LPos1,
-		constr.LPos2 or constr.LPos4 or constr.LPos,
-		constr.WPos2,
-		constr.WPos3,
-		constr.LocalAxis
-	}, constrType, constrID
-
-end
-
-
--- Gets the surface constraints data associated with the given constraints table
---
--- Arguments:
---	constrs (table): Table whose values are constraints
---
--- Returns:
---	surfaceConstrsData (table): Surface constraints data associated with the constraints from constrs (arg)
---	constrs (table): Table whose values are constraints from constrs (arg) and whose keys are their creation IDs
-function ConstraintEditor.GetSurfaceConstrsData( constrs )
-
-	local surfaceConstrsData = {}
-	local constrs2 = {}
+	local surfaceConstrsData	= {}
+	local constrTypeCount		= 0
 
 	for _, constr in pairs( constrs ) do
 
-		if istable( constr ) then constr = constr.Constraint end
+		local constrType = constr.Type
 
-		local surfaceConstrData, constrType, constrID = getSurfaceConstrData( constr )
+		if constrType then
 
-		if surfaceConstrData then
+			local constrID			= constr:GetCreationID()
+			local constrTypeData	= surfaceConstrsData[constrType]
 
-			if not surfaceConstrsData[constrType] then surfaceConstrsData[constrType] = {} end
-			surfaceConstrsData[constrType][constrID] = surfaceConstrData
+			if not constrTypeData then
+				constrTypeData					= { count = 0, values = {} }
+				surfaceConstrsData[constrType]	= constrTypeData
+				constrTypeCount					= constrTypeCount + 1
+			end
 
-			constrs2[constrID] = constr
+			constrTypeData.count			= constrTypeData.count + 1
+			constrTypeData.values[constrID]	= {
+				-- entities
+				constr.Ent1 or game.GetWorld(),
+				constr.Ent2 or constr.Ent4 or game.GetWorld(),
+				-- bones
+				constr.Bone or constr.Bone1 or 0,
+				constr.Bone2 or constr.Bone4 or 0,
+				-- positions
+				constr.LPos1,
+				constr.LPos2 or constr.LPos4 or constr.LPos,
+				constr.WPos2,
+				constr.WPos3,
+				constr.LocalAxis
+			}
 
 		end
+
 	end
 
-	return surfaceConstrsData, constrs2
+	-- TODO: magic number here
+	net.WriteUInt( constrTypeCount, 6 )
 
-end
+	for constrType, constrTypeData in pairs( surfaceConstrsData ) do
 
+		net.WriteString( constrType )
+		net.WriteUInt( constrTypeData.count, ConstraintEditor.netBitCounts.ENT_ID )
 
--- Gets the surface constraints data associated with all the constraints linked to the given entity
---
--- Arguments:
---	ent (Entity): The entity whose linked constraints we want information about
---
--- Returns:
---	surfaceConstrsData (table): Surface constraints data associated with all the constraints linked to ent (arg)
---	constrs (table): Table of all found constraints, each constraint can be accessed by its creation ID.
-function ConstraintEditor.GetEntSurfaceConstrsData( ent )
+		for constrID, values in pairs( constrTypeData.values ) do
 
-	if not ( isentity( ent ) and ( ent:IsValid() or ent:IsWorld() ) ) then return false end
+			net.WriteUInt( constrID, ConstraintEditor.netBitCounts.CREATION_ID )
 
-	return ConstraintEditor.GetSurfaceConstrsData( constraint.GetTable( ent ) )
-
-end
-
-
-
--- Gets the surface constraint data associated with the given constraint
---
--- Arguments:
---	constr (table | Entity): The constraint we want information about
---
--- Returns:
---	(table): Surface constraint data associated with constr (arg)
---	constrType (string): The constraint type of constr (arg)
---	constrID (int): The creation ID of constr (arg)
-function ConstraintEditor.GetSurfaceConstrData( constr )
-
-	if not constr then return end
-
-	local constrType	= constr.Type
-	local constrID		= constr.GetCreationID and constr:GetCreationID()
-
-	if constr.CEInvalid or not ( constr:IsValid() and constrType and constrID ) then return end
-
-	return {
-		[constrType] = {
-			[constrID] = {
-				constr.Ent1, constr.Ent2 or constr.Ent4, constr.LPos1, constr.LPos2 or constr.LPos4 or constr.LPos, constr.WPos2, constr.WPos3, constr.LocalAxis
-			}
-		}
-	}, constrType, constrID
-
+			for i = 1, 2 do
+				net.WriteEntity( values[i] )
+			end
+			for i = 3, 4 do
+				net.WriteUInt( values[i], ConstraintEditor.netBitCounts.PHYS_NUM )
+			end
+			-- TODO: it seems possible to use the booleans for positions per constr type instead of per constr id?
+			for i = 5, 9 do
+				if values[i] then
+					net.WriteBool( true )
+					ConstraintEditor.NetWritePreciseVector( values[i] )
+				else
+					net.WriteBool( false )
+				end
+			end
+		end
+	end
 end

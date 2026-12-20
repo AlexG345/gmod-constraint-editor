@@ -206,6 +206,7 @@ end
 -- Arguments:
 --	constrData (table): The constraint data to be sanitized. Can have numerical and/or string keys.
 function ConstraintEditor.SanitizeConstrData( constrData, ply )
+
 	for k, v in pairs( constrData ) do
 		local t = type( v )
 		if t == "Player" then -- redundant with the next check?

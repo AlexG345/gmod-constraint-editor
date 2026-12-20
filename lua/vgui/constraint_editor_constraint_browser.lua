@@ -17,10 +17,14 @@ function PANEL:Init()
 	local buttonWidth = 140
 	local buttonHeight = buttonWidth / 5
 
+	self.m_label = self:Add( "DLabel" )
+	self.m_label:Dock( TOP )
+	self.m_label:SetContentAlignment( 5 )
+	self.m_label:SetDark( true )
+
 	local hDivider = self:Add( "DHorizontalDivider" )
 	hDivider:SetDividerWidth( 5 )
 	hDivider:Dock( FILL )
-
 	hDivider:SetLeftMin( 90 )
 
 		local constraintTree = hDivider:Add( "constraint_editor_constraint_tree" )
@@ -93,13 +97,14 @@ function PANEL:Init()
 	-- self:SetTall( self.vDivider:GetTopMin() + self.vDivider:GetBottomMin() + 100 )
 	self:SetTall( 400 )
 
-
 	self.selectionData = {
 		dataType	= "",
 		IDs			= {},
 		count		= 0,
 		mode		= ConstraintEditor.EditModes.None
 	}
+
+	self:Clear()
 
 end
 
@@ -120,14 +125,12 @@ end
 --	(boolean) true only if the selection data's edit mode has changed
 function PANEL:UpdateEditMode()
 
-	local t = self.selectionData
-
-	local editMode = t.editMode
-	local EM = ConstraintEditor.EditModes
-
-	local count = table.Count( t.IDs )
-	t.count		= count
-	t.editMode	= ( count < 1 and EM.NONE ) or ( count == 1 and EM.SINGLE) or EM.MANY
+	local t			= self.selectionData
+	local editMode	= t.editMode
+	local EM		= ConstraintEditor.EditModes
+	local count		= table.Count( t.IDs )
+	t.count			= count
+	t.editMode		= ( count < 1 and EM.NONE ) or ( count == 1 and EM.SINGLE ) or EM.MANY
 
 	return editMode ~= t.editMode
 
@@ -144,7 +147,7 @@ end
 --		true to clear the selection entirely
 --
 -- Returns:
---	dataNeeded (boolean | nil): true only if the editor needs fresh data from elsewhere
+--	(boolean | nil): true only if the editor needs fresh data from elsewhere
 --	(table | nil): The final selected IDs
 --	(int | nil): The final edit mode
 function PANEL:SelectIDs( selection, selectionDataType, elimination )
@@ -182,9 +185,9 @@ function PANEL:SelectIDs( selection, selectionDataType, elimination )
 		-- Add the given IDs to the selection if the data type matches
 		if t.dataType == selectionDataType then
 
-			local count				= table.Count( IDs )
-			local maxCountCVar		= GetConVar( "sv_constraint_editor_max_edit" )
-			local maxCount			= maxCountCVar and maxCountCVar:GetInt() or 2048
+			local count			= table.Count( IDs )
+			local maxCountCVar	= GetConVar( "sv_constraint_editor_max_edit" )
+			local maxCount		= maxCountCVar and maxCountCVar:GetInt() or 2048
 
 			for _, ID in pairs( selection ) do
 
@@ -221,6 +224,8 @@ function PANEL:SelectIDs( selection, selectionDataType, elimination )
 
 	local editingSomething = t.editMode ~= EM.NONE
 
+	self.m_label:SetText( editingSomething and ( "Editing " .. t.count .. " " .. t.dataType .. " constraint(s)" ) or "" )
+
 	-- Either:
 	-- We passed from batch mode to single mode, or vice versa
 	-- We stayed in single mode but we're not editing the same thing (because different ID)
@@ -248,7 +253,7 @@ end
 --	clearSelection (boolean): true to clear the selection entirely
 --
 -- Returns:
---	dataNeeded (boolean | nil): true only if the editor needs fresh data from elsewhere
+--	(boolean | nil): true only if the editor needs fresh data from elsewhere
 --	(table | nil): The final selected IDs
 --	(int | nil): The final edit mode
 function PANEL:ToggleIDs( IDsToToggle, selectionDataType, clearSelection )

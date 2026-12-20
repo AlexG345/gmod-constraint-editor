@@ -1,5 +1,5 @@
 ConstraintEditor.Halos				= {}
-ConstraintEditor.HoveredConstrInfo	= { ID = -1, Type = "" } -- for the stool
+ConstraintEditor.HoveredConstr	= { ID = -1, Type = "" } -- for the stool
 ConstraintEditor.HiddenConstrTypes	= {}
 
 
@@ -17,7 +17,7 @@ end )
 
 
 -- These are functions
-local extractEntAndPosData, createHud2DConstrData, prepareDraw, sortByDepthAndFindHoveredConstr
+local extractEntAndPosData, createHud2DConstrData, sortByDepthAndFindHoveredConstr
 
 
 local beamColorsWeighted = {
@@ -55,20 +55,27 @@ local fonts = {
 	"Trebuchet24"
 }
 
-function ConstraintEditor.DrawHUD( constrTypeLOD, showIDs, showBeams, showHalos, beamWidthMin, iconSize )
+local constrTypeDisplays = {
+	icon = true,
+	abbr = true,
+	name = true
+}
 
-	local padding = 3
 
-	ConstraintEditor.HoveredConstrInfo.ID	= -1
-	ConstraintEditor.HoveredConstrInfo.Type	= ""
+function ConstraintEditor.DrawHUD( constrTypeDisplay, showIDs, showBeams, showHalos, beamWidthMin, iconSize )
 
-	local constrBrowser		= ConstraintEditor.GetConstrBrowser()
-	local editedConstrIDs	= constrBrowser and constrBrowser.selectionData.IDs or {}
-
-	local hud3DConstrsData	= {}
-	local hud2DConstrsData	= {}
-	local overlaps			= {}
-	table.Empty( ConstraintEditor.Halos )
+	ConstraintEditor.HoveredConstr.ID	= -1
+	ConstraintEditor.HoveredConstr.Type	= ""
+	ConstraintEditor.Halos				= {}
+	local padding						= 3
+	local constrBrowser					= ConstraintEditor.GetConstrBrowser()
+	local editedConstrIDs				= constrBrowser and constrBrowser.selectionData.IDs or {}
+	local hud3DConstrsData				= {}
+	local hud2DConstrsData				= {}
+	local overlaps						= {}
+	local showConstrType				= constrTypeDisplays[constrTypeDisplay]
+	local showConstrTypeAsIcon			= constrTypeDisplay == "icon"
+	local showConstrTypeAsText			= showConstrType and not showConstrTypeAsIcon
 
 	surface.SetFont( fonts[1] )
 
@@ -76,18 +83,44 @@ function ConstraintEditor.DrawHUD( constrTypeLOD, showIDs, showBeams, showHalos,
 
 		if ConstraintEditor.HiddenConstrTypes[constrType] then continue end
 
-		local preStr = ( constrTypeLOD <= 1 and "" ) or ( constrTypeLOD == 2 and string.gsub( constrType, "(%u%l)%l*", "%1" ) ) or constrType
-
+		local preStr = showConstrTypeAsText and ( constrTypeDisplay == "name" and constrType or string.gsub( constrType, "(%u%l)%l*", "%1" ) ) or ""
 		for constrID, constrData in pairs( constrDatas ) do
 
-			prepareDraw( hud3DConstrsData, hud2DConstrsData, overlaps, editedConstrIDs, padding, constrType, preStr, constrID, showIDs, constrData )
+			local entities, positions = extractEntAndPosData( constrType, constrData )
+			if not entities[1] then return end
+
+			local isEdited	= editedConstrIDs[constrID]
+			local weight	= isEdited and 3 or 1
+			local posCount	= #positions
+
+			local midIndex	= math.floor( posCount / 2 )
+			local midPos3D	= ( positions[midIndex] + positions[midIndex + 1] ) / 2
+
+			hud3DConstrsData[constrID] = {
+				ents		= entities,
+				positions	= positions,
+				weight		= weight,
+				midPos3D	= midPos3D,
+			}
+
+			local str = string.TrimLeft(
+				showIDs and ( preStr .. ( " [" .. constrID or "?" ) .. "]" ) or preStr, " "
+			)
+
+			hud2DConstrsData[#hud2DConstrsData + 1] = createHud2DConstrData( constrID, constrType, str, padding, midPos3D, nil, overlaps )
+
+			for entIndex, posIndex in ipairs( { 1, posCount } ) do
+				if entities[entIndex]:IsWorld() then
+					hud2DConstrsData[#hud2DConstrsData + 1] = createHud2DConstrData( nil, nil, "(World)", padding, Vector( positions[posIndex] ), math.huge, nil )
+				end
+			end
 
 		end
 
 	end
 
 	-- Sort the 2D data by depth then find the hovered constraint
-	if constrTypeLOD > 0 then
+	if showIDs or showConstrType then
 		sortByDepthAndFindHoveredConstr( hud3DConstrsData, hud2DConstrsData, iconSize )
 	end
 
@@ -101,7 +134,7 @@ function ConstraintEditor.DrawHUD( constrTypeLOD, showIDs, showBeams, showHalos,
 		local visualData	= ConstraintEditor.dataPerConstrType[constrType]
 		local lineColor		= visualData and visualData.lineColor or color_black
 		-- local iconColor		= visualData and visualData.iconColor or color_white
-		-- local iconMaterial	= constrTypeLOD == 1 and Material( visualData and visualData.icon or "" )
+		-- local iconMaterial	= constrTypeDisplay == 1 and Material( visualData and visualData.icon or "" )
 
 		for constrID, constrData in pairs( constrDatas ) do
 
@@ -181,7 +214,7 @@ function ConstraintEditor.DrawHUD( constrTypeLOD, showIDs, showBeams, showHalos,
 	end
 
 
-	if constrTypeLOD == 1 then
+	if showConstrTypeAsIcon then
 
 		for _, hud2DConstrData in pairs( hud2DConstrsData ) do
 
@@ -208,7 +241,7 @@ function ConstraintEditor.DrawHUD( constrTypeLOD, showIDs, showBeams, showHalos,
 
 	cam.End3D()
 
-	if not ( showIDs or constrTypeLOD > 1 ) then return end
+	if not ( showIDs or showConstrTypeAsText ) then return end
 
 	for i, hud2DConstrData in pairs( hud2DConstrsData ) do
 
@@ -237,57 +270,39 @@ end
 
 function extractEntAndPosData( constrType, constrData )
 
-	local ent1, ent2, LPos1, LPos2, WPos1, WPos2, LocalAxis = unpack( constrData, 1, 7 )
+	local ent1, ent2, bone1, bone2, LPos1, LPos2, WPos1, WPos2, LocalAxis = unpack( constrData, 1, 9 )
 
-	if constrType == "Keepupright" then ent2 = game.GetWorld() end
+	if not ( isentity( ent1 ) and isentity( ent2 ) and ent1 ~= NULL and ent2 ~= NULL ) then return end
 
-	if not ( isentity( ent1 ) and isentity( ent2 ) ) then return end
-	if ent1 == NULL or ent2 == NULL then return end
+	local mat1 = bone1 == 0 and ent1:GetWorldTransformMatrix() or ent1:GetBoneMatrix( ent1:TranslatePhysBoneToBone( bone1 ) )
+	local mat2 = bone2 == 0 and ent2:GetWorldTransformMatrix() or ent2:GetBoneMatrix( ent2:TranslatePhysBoneToBone( bone2 ) )
 
-	local pos1 = IsValid( ent1 ) and ent1:LocalToWorld( LPos1 or vector_origin ) or LPos1 or LPos2
-	local pos2 = LocalAxis and IsValid( ent1 ) and ent1:LocalToWorld( LocalAxis ) or IsValid( ent2 ) and ent2:LocalToWorld( LPos2 or vector_origin ) or LPos2 or LPos1 or pos1 - 100 * vector_up
-	pos1 = pos1 or pos2 - 100 * vector_up
+	local pos1, pos2
 
-	local positions = { pos1 }
-	table.insert( positions, WPos1 )
-	table.insert( positions, WPos2 )
-	table.insert( positions, pos2 )
-
-	return ent1, ent2, pos1, pos2, positions
-
-end
-
-
-function prepareDraw( hud3DConstrsData, hud2DConstrsData, overlaps, editedConstrIDs, padding, constrType, preStr, constrID, showIDs, constrData )
-
-	local ent1, ent2, pos1, pos2, positions = extractEntAndPosData( constrType, constrData )
-	if not ent1 then return end
-
-	local isEdited	= editedConstrIDs[constrID]
-	local weight	= isEdited and 3 or 1
-
-	local midIndex	= math.floor( #positions / 2 )
-	local midPos3D	= ( positions[midIndex] + positions[midIndex + 1] ) / 2
-
-	hud3DConstrsData[constrID] = {
-		ents		= { ent1, ent2 },
-		positions	= positions,
-		weight		= weight,
-		midPos3D	= midPos3D,
-	}
-
-	if not hud2DConstrsData then return end
-
-	local str		= showIDs and ( preStr .. ( " [" .. constrID or "?" ) .. "]" ) or preStr
-	str = string.TrimLeft( str, " " )
-
-	table.insert( hud2DConstrsData, createHud2DConstrData( constrID, constrType, str, padding, midPos3D, nil, overlaps ) or nil )
-
-	for ent, pos in pairs( { [ent1] = pos1, [ent2] = pos2 } ) do
-		if ent:IsWorld() then
-			table.insert( hud2DConstrsData, createHud2DConstrData( nil, nil, "(World)", padding, Vector( pos ), math.huge, nil ) or nil )
-		end
+	if ent1:IsWorld() then
+		pos1 = LPos1 or LPos2
+	else
+		pos1 = mat1 * ( LPos1 or vector_origin )
 	end
+
+	if LocalAxis and not ent1:IsWorld() then
+		pos2 = mat1 * LocalAxis
+	elseif ent2:IsWorld() then
+		pos2 = LPos2 or LPos1 or pos1 - 100 * vector_up
+	else
+		pos2 = mat2 * ( LPos2 or vector_origin )
+	end
+
+	if not pos1 then
+		pos1 = pos2 - 100 * vector_up
+	end
+
+	local positions				= { pos1, WPos1 }
+	positions[#positions + 1]	= WPos2
+	positions[#positions + 1]	= pos2
+
+
+	return { ent1, ent2 }, positions
 
 end
 
@@ -301,10 +316,11 @@ function createHud2DConstrData( constrID, constrType, str, padding, pos3D, depth
 
 	local overlapID
 	if overlaps then
-		overlapID = string.format("%s_%s_%s", math.floor( pos3D.x ), math.floor( pos3D.y ), math.floor( pos3D.z ) )
-		overlaps[overlapID] = overlaps[overlapID] and overlaps[overlapID] + 1 or 0
+		overlapID			= string.format("%s_%s_%s", math.floor( pos3D.x ), math.floor( pos3D.y ), math.floor( pos3D.z ) )
+		overlaps[overlapID]	= overlaps[overlapID] and overlaps[overlapID] + 1 or 0
+
 		-- pos2D.y = pos2D.y + overlaps[overlapID] * 20
-		pos3D.z = pos3D.z - overlaps[overlapID] * (math.sqrt(depth) * 0.035)
+		pos3D.z = pos3D.z - overlaps[overlapID] * ( math.sqrt(depth) * 0.035 )
 	end
 
 	local pos2D = pos3D:ToScreen()
@@ -313,8 +329,8 @@ function createHud2DConstrData( constrID, constrType, str, padding, pos3D, depth
 	return {
 		constrID	= constrID or -1,
 		constrType	= constrType,
-		str			= str or "",
-		padding		= padding or 0,
+		str			= str,
+		padding		= padding,
 		pos			= pos2D,
 		depth		= depth,
 		overlapNum	= overlapID and overlaps[overlapID] or 0
@@ -351,7 +367,7 @@ function sortByDepthAndFindHoveredConstr( hud3DConstrsData, hud2DConstrsData, ic
 		local pos		= hud2DConstrData.pos
 
 		if math.abs( cursorX - pos.x ) * 2 < w and math.abs( cursorY - pos.y ) * 2 < h then
-			ConstraintEditor.HoveredConstrInfo	= { ID = constrID, Type = constrType }
+			ConstraintEditor.HoveredConstr	= { ID = constrID, Type = constrType }
 			hud3DConstrsData[constrID].weight		= hud3DConstrsData[constrID].weight + 1
 			hud2DConstrData.col						= Color( 70, 200, 255 )
 			return

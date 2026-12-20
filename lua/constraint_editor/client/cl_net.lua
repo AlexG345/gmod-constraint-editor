@@ -3,7 +3,7 @@
 --	The exact behavior when receiving data from the server
 
 
-local NT = ConstraintEditor.netTags
+local NT		= ConstraintEditor.netTags
 local BIT_COUNT = ConstraintEditor.netBitCounts
 
 
@@ -49,8 +49,8 @@ end
 --	hCID (int | nil): The hovered constraint ID
 --	(string | nil): The hovered constraint type
 local function isHoveringConstr()
-	local hCID = ConstraintEditor.HoveredConstrInfo.ID
-	return hCID and hCID >= 0, hCID, ConstraintEditor.HoveredConstrInfo.Type
+	local hCID = ConstraintEditor.HoveredConstr.ID
+	return hCID and hCID >= 0, hCID, ConstraintEditor.HoveredConstr.Type
 end
 
 
@@ -137,8 +137,35 @@ ConstraintEditor.netFunctions = {
 
 	[NT.REGISTER_CONSTRS] = function()
 
-		local data = net.ReadTable()
-		ConstraintEditor.RegisterConstrs( data )
+		-- TODO: magic number here
+		local constrTypeCount		= net.ReadUInt( 6 )
+		local surfaceConstrsData	= {}
+
+		local function readVec()
+			return net.ReadBool() and ConstraintEditor.NetReadPreciseVector() or nil
+		end
+
+		for _ = 1, constrTypeCount do
+
+			local constrType				= net.ReadString()
+			local constrTypeData			= {}
+			surfaceConstrsData[constrType]	= constrTypeData
+
+			for _ = 1, net.ReadUInt( BIT_COUNT.ENT_ID ) do
+
+				surfaceConstrsData[constrType][net.ReadUInt( BIT_COUNT.CREATION_ID )] = {
+					-- ent1, ent2
+					net.ReadEntity(), net.ReadEntity(),
+					-- bone1, bone2
+					net.ReadUInt( BIT_COUNT.PHYS_NUM ), net.ReadUInt( BIT_COUNT.PHYS_NUM ),
+					-- lPos1, lPos2, wPos1, wPos2, localAxis
+					readVec(), readVec(), readVec(), readVec(), readVec() -- TODO: should this be changed or not?
+				}
+			end
+
+		end
+
+		ConstraintEditor.RegisterConstrs( surfaceConstrsData )
 
 	end,
 

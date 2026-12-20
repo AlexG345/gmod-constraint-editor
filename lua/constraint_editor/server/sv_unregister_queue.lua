@@ -19,7 +19,11 @@ end
 --	constr (Entity): The KNOWN constraint about to get removed
 local function addConstrToUnregisterQueue( constr )
 
-	ConstraintEditor.UnregisterConstrQueue[constr:GetCreationID()] = true
+	local constrID = constr:GetCreationID()
+
+	if not ConstraintEditor.constrs[constrID] then return end
+
+	ConstraintEditor.UnregisterConstrQueue[constrID] = true
 
 	if not timer.Exists( identifier ) then
 		timer.Create( identifier, 0, 1, unregisterConstrsInQueue )

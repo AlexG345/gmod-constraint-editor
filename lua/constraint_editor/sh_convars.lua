@@ -19,8 +19,8 @@ CreateConVar(
 
 CreateConVar(
 	"sv_constraint_editor_max_duplicate",
-	game.SinglePlayer() and "1" or "4",
+	game.SinglePlayer() and "4" or "1",
 	{ FCVAR_REPLICATED },
 	"The maximum amount of constraints that can be duplicated at once using constraint editor.",
-	0, 1
+	0, 2048
 )

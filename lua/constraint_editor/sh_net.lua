@@ -27,26 +27,26 @@ ConstraintEditor.netTags = {
 --
 -- Returns:
 --	(string): The key used to access netTag (arg) through ConstraintEditor.netTags
-function getNetTagName( netTag )
-	for name, tag in pairs( ConstraintEditor.netTags ) do
-		if tag == netTag then return name end
-	end
-	return "UNKNOWN"
-end
+-- function getNetTagName( netTag )
+-- 	for name, tag in pairs( ConstraintEditor.netTags ) do
+-- 		if tag == netTag then return name end
+-- 	end
+-- 	return "UNKNOWN"
+-- end
 
 
-local function netDebug( isDebugHeader, isSender, netTag, args )
-	if isDebugHeader then
-		local text1, text2 = "SERVER", "CLIENT"
-		if ( CLIENT and isSender ) or ( SERVER and not isSender ) then
-			text1, text2 = text2, text1
-		end
-		print( "\n----- Constraint Editor net debug -----\n" )
-		print( text1 .. " tells " .. text2 .. " to " .. getNetTagName( netTag ) .. "(" .. netTag .. ")" )
-	end
-	if args then PrintTable( { args = args } ) end
-	print( "" )
-end
+-- local function netDebug( isDebugHeader, isSender, netTag, args )
+-- 	if isDebugHeader then
+-- 		local text1, text2 = "SERVER", "CLIENT"
+-- 		if ( CLIENT and isSender ) or ( SERVER and not isSender ) then
+-- 			text1, text2 = text2, text1
+-- 		end
+-- 		print( "\n----- Constraint Editor net debug -----\n" )
+-- 		print( text1 .. " tells " .. text2 .. " to " .. getNetTagName( netTag ) .. "(" .. netTag .. ")" )
+-- 	end
+-- 	if args then PrintTable( { args = args } ) end
+-- 	print( "" )
+-- end
 
 
 -- Returns how many bits are needed to represent the given

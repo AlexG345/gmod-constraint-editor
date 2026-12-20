@@ -17,15 +17,16 @@ end
 function ConstraintEditor.DeleteConstrs( constrs )
 
 	for _, constr in pairs( constrs ) do
-		constr.CEInvalid = true
-		SafeRemoveEntity( constr )
+		constr:Remove()
 	end
 
 end
 
 
 -- TODO: upgrade this?
--- This does not handle all cases, far from it
+-- This does not handle all cases, far from it:
+--	1. if all selected entities are deleted, this is never called
+
 function ConstraintEditor.FindAndSetProperToolStage( ply )
 
 	local tool = ConstraintEditor.GetTool( ply )
