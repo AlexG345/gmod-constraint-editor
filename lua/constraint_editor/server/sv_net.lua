@@ -71,25 +71,25 @@ end
 -- Fill ply's constraint editor using data from a constraint
 function ConstraintEditor.FillEditorWithConstr( constr, ply, getDefault )
 
-	if not ply then return end
-	local tool = ConstraintEditor.GetTool( ply )
+	if not ( ply and constr ) then return end
 
-	if not constr then
-		if tool then tool:SetStage( 1 ) end
-		return
-	end
+	local desc, constrType = ConstraintEditor.GetConstrDescriptor( constr )
 
-	local constrData, desc
+	if not desc then return end
+
+	local constrData = { Type = constrType }
 
 	if getDefault then
-		constrData, desc = ConstraintEditor.GetConstrDataDefault( constr, true )
+		for i, arg in ipairs( desc.Args ) do
+			constrData[i] = ConstraintEditor.GetConstrArgDefault( arg, constrType )
+		end
 	else
-		constrData, desc = ConstraintEditor.GetConstrData( constr, true )
+		constrData.constrID = constr:GetCreationID()
+		for i, arg in ipairs( desc.Args ) do
+			-- TODO: should we grab default argument in case this is nil (as was done before) ?
+			constrData[i] = constr[arg]
+		end
 	end
-
-	if not ( constrData and desc ) then return end
-
-	if tool then tool:SetStage( 2 ) end
 
 	if ConstraintEditor.NetStartWrite( NT.FILL_CONSTR_EDITOR, ply ) then
 		ConstraintEditor.NetWriteTable( { constrData, desc.Args } )
@@ -178,7 +178,6 @@ ConstraintEditor.netFunctions = {
 		if not playerData then return end
 
 		playerData.editedEnts[ent] = nil
-		ConstraintEditor.FindAndSetProperToolStage( ply )
 
 	end,
 
@@ -196,7 +195,9 @@ ConstraintEditor.netFunctions = {
 
 		local constrs, constrCount = getNetConstrs( ply )
 
-		ConstraintEditor.DeleteConstrs( constrs )
+		for _, constr in pairs( constrs ) do
+			constr:Remove()
+		end
 
 		return constrCount
 
@@ -245,8 +246,8 @@ ConstraintEditor.netFunctions = {
 
 		local delete
 		if ply then
-			local tool = ConstraintEditor.GetTool( ply )
-			delete = tool and tool:GetClientBool( "transfer_delete", true )
+			local tool	= ply:GetTool( ConstraintEditor.Mode )
+			delete		= tool and tool:GetClientBool( "transfer_delete", true )
 		end
 
 		ConstraintEditor.ChangeConstrsAttachs( attachsChange, constrs, ply, delete )
@@ -277,8 +278,8 @@ ConstraintEditor.netFunctions = {
 
 		local delete
 		if ply then
-			local tool = ConstraintEditor.GetTool( ply )
-			delete = tool and tool:GetClientBool( "transfer_delete", true )
+			local tool	= ply:GetTool( ConstraintEditor.Mode )
+			delete		= tool and tool:GetClientBool( "transfer_delete", true )
 		end
 
 		ConstraintEditor.ChangeConstrsAttachs( attachsChange, constrs, ply, delete )

@@ -1,14 +1,3 @@
--- For a given constraint type (a string such as Weld, Axis, Hydraulic...), there exists known keys (duplicator.ConstraintType[constrType].Args).
--- A constraint data is a table whose keys are those above, and whose values are of the proper type for these keys.
--- This table gives a (sadly) incomplete definition of a constraint. This is what's used by the duplicator to remake constraints upon duping.
--- Using an unpacked sequential constrData as argument for a duplicator constraint factory function, results in the creation of a constraint, if constrData is complete enough.
--- The order in which to read a constraint data that uses string keys is given by duplicator.ConstraintType[constrType].Args.
---	example of an incomplete constraint data that uses string keys: constrData = { Ent1: Entity(50), Ent2: Entity(51), nocollide: true }
-
--- Most of the time it's better to use string keys.
-
-
-
 ---------------------------
 --  Basis of the system  --
 ---------------------------
@@ -26,8 +15,8 @@
 --	constrType (string | nil): The constraint type represented by v (arg).
 function ConstraintEditor.GetConstrDescriptor( v )
 
-	local constrType = isstring( v ) and v or ( istable( v ) or isentity( v ) ) and v.Type
-	local desc = duplicator.ConstraintType[constrType]
+	local constrType	= isstring( v ) and v or ( istable( v ) or isentity( v ) ) and v.Type
+	local desc			= duplicator.ConstraintType[constrType]
 	if desc then return desc, constrType end
 
 end
@@ -40,7 +29,7 @@ end
 ------------------------------
 
 
--- Table of arbitrary default values for duplicator constraint arguments.
+-- Table of arbitrary default values for constraint factories arguments.
 local constrArgsDefaults = {
 
 	Ent1			= NULL,
@@ -110,7 +99,7 @@ local constrArgsDefaults = {
 	LPos4			= vector_origin,
 }
 
--- Table of arbitrary default values for duplicator constraint arguments, specific to some constraint types
+-- Table of arbitrary default values for constraint factories arguments, specific to some constraint types
 -- (e.g. nocollide for Weld is a boolean, while for other constraint types it's an integer)
 local specificConstrArgsDefaults = {
 	Weld = {
@@ -134,8 +123,9 @@ function ConstraintEditor.GetConstrArgDefault( arg, constrType )
 	local value
 
 	if constrType then
-		local t = specificConstrArgsDefaults[constrType]
-		value = t and t[arg]
+		local t	= specificConstrArgsDefaults[constrType]
+		value	= t and t[arg]
+
 		if value == nil then value = constrArgsDefaults[arg] end
 	else
 		value = constrArgsDefaults[arg]
@@ -149,195 +139,11 @@ function ConstraintEditor.GetConstrArgDefault( arg, constrType )
 end
 
 
--- Gets the default values of the constraint duplicator arguments (e.g. nocollide), for the given argument. Choose numerical or/and string keys (defaulting to string keys)
---
--- Argument:
---	v (string | table | Entity): A constraint type, or a constraint entity or table, whose duplicator arguments arbitrary default values we want to get
---	numerical (boolean | nil): If true, the constraint data will use numerical keys, otherwise it won't
---	str (boolean | nil): If true, the constraint data will use str keys
---
--- Returns:
---	data (table): Its keys are constraint duplicator arguments names, its values are the arbitrary default values of these arguments, for v (arg).
---	desc (table): v's (arg) descriptor
-function ConstraintEditor.GetConstrDataDefault( v, numerical, str )
-
-	local desc, constrType = ConstraintEditor.GetConstrDescriptor( v )
-
-	if not desc then return end
-
-	if not ( numerical or str ) then str = true end
-
-	local data = { Type = constrType }
-
-	for i, arg in ipairs( desc.Args ) do
-		local value = ConstraintEditor.GetConstrArgDefault( arg, constrType )
-		if numerical then data[i] = value end
-		if str then data[arg] = value end
-	end
-
-	return data, desc
-
-end
-
-
-
-
--------------------------------
---  Constraint Data Setters  --
--------------------------------
-
-
--- Transform a constraint data into its arbitrary default form by swapping all its values for arbitrary default ones.
---
--- Arguments:
---	constrData (table): The constraint data to be defaultized. Must only have string keys.
-function ConstraintEditor.DefaultizeConstrData( constrData )
-	local constrType = constrData.Type
-	constrData.constrID = nil
-	for arg in pairs( constrData ) do
-		local v = ConstraintEditor.GetConstrArgDefault( arg, constrType )
-		if v ~= nil then constrData[arg] = v end
-	end
-end
-
-
--- Prevent players from using (inside of a constraint data) entities that they shouldn't be able to tool or access.
---
--- Arguments:
---	constrData (table): The constraint data to be sanitized. Can have numerical and/or string keys.
-function ConstraintEditor.SanitizeConstrData( constrData, ply )
-
-	for k, v in pairs( constrData ) do
-		local t = type( v )
-		if t == "Player" then -- redundant with the next check?
-			constrData[k] = nil
-		end
-		if ply and t == "Entity" then
-			constrData[k] = ConstraintEditor.AccessEntity( ply, v, 3 ) or nil
-		end
-	end
-end
-
-
--- Completes any value constrData is missing based on data available in refConstrData
---
--- Arguments:
---	refConstrData (table): The reference constraint data, used to complete the other. Must only use string keys.
---	constrData (table): The constraint data to be completed. Must only use string keys.
---	desc (table): The constraint descriptor
---	ply (Player): The player who caused this function call
---
--- Returns:
---	isChanged (boolean): true if constrData got completed
---
--- TODO: add type check
-function ConstraintEditor.CompleteConstrData( refConstrData, constrData, desc, ply )
-
-	local isChanged = false
-
-	for i, arg in ipairs( desc.Args ) do
-
-		local val = constrData[arg]
-		if val == nil then
-			val = refConstrData[arg]
-			constrData[arg] = val
-		end
-
-		-- Without this, sliders get deleted if they are constrained to the world.
-		if isentity( val ) and isfunction( val.GetClass ) and val:GetClass() == "gmod_anchor" then
-
-			constrData[arg] = duplicator.CreateEntityFromTable( ply, duplicator.CopyEntTable( val ) )
-
-		end
-
-		isChanged = isChanged or constrData[arg] ~= refConstrData[arg]
-
-	end
-
-	if not constrData.Type then constrData.Type = refConstrData.Type end
-
-	return isChanged
-
-end
-
-
--- Enable/disable numerical/string keys for the given constraint data
---
--- Arguments:
---	constrData (table): The constraint data whose keys we want to transform. Must contain a constraint type, if desc (arg) is nil.
---	desc (table): The optional constraint descriptor, used to know the argument names and their order
---	numerical (boolean | nil): If true, constrData (arg) will have numerical keys, otherwise it won't
---	str (boolean | nil): If true, constrData (arg) will have str keys, otherwise it won't
---
--- Returns:
---	constrData (table): The transformed table (this is the same table as constrData (arg))
-function ConstraintEditor.TransformConstrDataKeys( constrData, desc, numerical, str )
-
-	desc = desc or ConstraintEditor.GetConstrDescriptor( constrData )
-
-	if not desc then return end
-
-	for i, arg in ipairs( desc.Args ) do
-
-		if constrData[arg] ~= nil then
-			if numerical then constrData[i] = constrData[arg] else constrData[i] = nil end
-			if not str then constrData[arg] = nil end
-		elseif constrData[i] ~= nil then
-			if str then constrData[arg] = constrData[i] else constrData[arg] = nil end
-			if not numerical then constrData[i] = nil end
-		end
-
-	end
-
-	return constrData
-
-end
-
-
 
 
 -------------------------------
 --  Constraint Data Getters  --
 -------------------------------
-
-
--- Get constraint data with numerical or/and string keys (defaulting to string keys)
---
--- Arguments:
---	v (string | table | Entity): A constraint type, or a constraint entity or table, whose constraint data we want to get
---	numerical (boolean | nil): If true, the constraint data will use numerical keys, otherwise it won't
---	str (boolean | nil): If true, the constraint data will use str keys
---
--- Returns:
---	data (table): v's constraint data with wanted keys format
---	desc (table): v's (arg) descriptor
-function ConstraintEditor.GetConstrData( v, numerical, str )
-
-	local desc, constrType = ConstraintEditor.GetConstrDescriptor( v )
-
-	if not desc then return end
-
-	-- By default use string keys
-	if not ( numerical or str ) then str = true end
-
-	local data	= {}
-
-	for i, arg in ipairs( desc.Args ) do
-		local value = v[arg]
-		if value == nil then value = constrArgsDefaults[arg] end
-		if numerical then data[i] = value end
-		if str then data[arg] = value end
-	end
-
-	if next( data ) == nil then return end
-
-	data.constrID = v.constrID or v.GetCreationID and v:GetCreationID()
-	data.Type = constrType
-
-	return data, desc
-
-end
-
 
 
 -- Get the names of the arguments corresponding to entities

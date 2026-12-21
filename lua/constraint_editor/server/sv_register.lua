@@ -170,10 +170,6 @@ function ConstraintEditor.RegisterEditedEntity( ent, ply )
 		net.Send( ply )
 	end
 
-	local tool = ConstraintEditor.GetTool( ply )
-
-	if tool then tool:SetStage( 1 ) end
-
 end
 
 
@@ -187,8 +183,6 @@ function ConstraintEditor.UnregisterEditedEntity( ent, ply )
 	local unsharedConstrs = ConstraintEditor.FindConstrsNotLinkedToEnts( ent, ConstraintEditor.GetEditedEntities( ply ) )
 
 	ConstraintEditor.UnregisterConstrs( unsharedConstrs, ply )
-
-	ConstraintEditor.FindAndSetProperToolStage( ply )
 
 end
 
@@ -216,9 +210,6 @@ function ConstraintEditor.UnregisterAllEditedEntities( ply )
 	playerData.editedEnts = {}
 
 	ConstraintEditor.NetSend( NT.UNREGISTER_ALL_CONSTRS, ply )
-
-	local tool = ConstraintEditor.GetTool( ply )
-	if tool then tool:SetStage( 0 ) end
 
 end
 

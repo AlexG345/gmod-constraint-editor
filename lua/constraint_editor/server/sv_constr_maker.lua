@@ -300,42 +300,49 @@ end
 -- delete (boolean): Delete the old constraints if the new ones are valid
 function ConstraintEditor.ChangeConstrsAttachs( attachsChange, constrs, ply, delete )
 
+	local newConstrsData = {}
+
 	for _, constr in pairs( constrs ) do
 
-		local constrData	= ConstraintEditor.GetConstrData( constr )
-		-- Do not remove this check: if the constraint is something like the slideconstraint for winches, it doesn't have a Type key, thus constrData will be nil.
-		if not constrData then continue end
+		-- Do not remove this check: if the constraint is something like the slideconstraint for winches, it doesn't have a Type key
+		-- and we do not want to edit this sort of constraint
+		if not constr.Type then continue end
 
-		local entKeys		= ConstraintEditor.GetConstrEntKeys( constrData )
-		local boneKeys		= ConstraintEditor.GetConstrBoneKeys( constrData )
-		local update		= false
+		local entKeys		= ConstraintEditor.GetConstrEntKeys( constr )
+		local boneKeys		= ConstraintEditor.GetConstrBoneKeys( constr )
+		local newConstrData	= {}
 
 		for entIndex, entKey in pairs( entKeys ) do
 
-			local boneKey			= boneKeys[entIndex]
-			local ent, bone			= constrData[entKey], constrData[boneKey]
+			local ent			= constr[entKey]
+			local attachChange	= attachsChange[ent] or attachsChange[entIndex]
 
-			local attachChange		= attachsChange[ent] or attachsChange[entIndex]
 			if not attachChange then continue end
 
 			local newEnt, newBone	= attachChange.ent, attachChange.bone
 
 			if newEnt and newEnt ~= ent then
-				update				= true
-				constrData[entKey]	= newEnt
+				newConstrData[entKey]	= newEnt
 			end
 
-			if newBone and newBone ~= bone then
-				update				= true
-				constrData[boneKey]	= newBone
+			if newBone then
+				local boneKey	= boneKeys[entIndex]
+				local bone		= constr[boneKey]
+				if newBone ~= bone then
+					newConstrData[boneKey]	= newBone
+				end
 			end
 
 		end
 
-		if update then
-			ConstraintEditor.CreateConstrsFromConstrs( { constr }, constrData, ply, true, true, delete )
+		if next( newConstrData ) then
+			newConstrsData[constr] = newConstrData
 		end
 
+	end
+
+	if next( newConstrsData ) then
+		ConstraintEditor.CreateConstrsFromConstrs( constrs, newConstrsData, ply, true, true, delete )
 	end
 
 end
@@ -373,9 +380,6 @@ local function removeOldConstrIfNeeded( constr, newConstrData )
 			break
 		end
 	end
-
-
-
 end
 
 
@@ -437,13 +441,19 @@ end
 -- TODO: Check if 'redundant ent motion disabling' can be solved (won't have much impact)
 local function createConstrAccurate( constrType, constrData, BuildDupeInfo, duplicatorFunc, ply )
 
+	local desc = ConstraintEditor.GetConstrDescriptor( constrType )
+	if not desc then return end
+
 	-- TODO BUG IMPORTANT: (NOTE: this seems to be fixed now???)
 	-- 	Spawn two barrels, use a rope between them, select barrel 1, transfer to barrel 2,
 	-- 	then select barrel 2, transfer to barrel 1. Barrel 1 goes to barrel 2 pos.
 
 	local restoreMats, restoreMotions = ConstraintEditor.ApplyTransformsSavedAtConstrCreation( BuildDupeInfo, constrData )
 
-	ConstraintEditor.TransformConstrDataKeys( constrData, nil, true ) -- use numerical keys
+	for i, arg in ipairs( desc.Args ) do
+		constrData[i], constrData[arg] = constrData[arg], nil
+	end
+
 	local constr, rope = createConstrBlindly( duplicatorFunc, constrData, ply, constrType )
 
 	if constr and BuildDupeInfo then constr.BuildDupeInfo = copyInfoFromConstrCreationTime( BuildDupeInfo ) end
@@ -541,37 +551,66 @@ end
 --	sanitize (boolean): Only if true, checks if entities inside newConstrData (arg) can be accessed by ply (arg)
 --	delete (boolean): Only if true, deletes the old constraint in case of successful creation of the new constraint
 --	setEdited (boolean): Only if true, makes ply (arg) edit the new constraint in case of its successful creation
-function ConstraintEditor.CreateConstrsFromConstrs( constrs, newConstrData, ply, restoreBehavior, sanitize, delete, setEdited )
+function ConstraintEditor.CreateConstrsFromConstrs( constrs, newConstrsData, ply, restoreBehavior, sanitize, delete, setEdited )
 
 	if next( constrs ) == nil then return end
+	local dataIsShared
+	do
+		local k = next( newConstrsData )
+		if k == nil then return end
+		-- Assume that if the key is not an entity (a constraint)
+		-- then the new data is the same for all constraints
+		dataIsShared = not isentity( k )
+	end
+
+
 
 	-- If the constraints were "transferred" between entities, we might want to restore their behavior in some way.
 	local transferMode = 1
 	if restoreBehavior and ply then
-		local tool		= ConstraintEditor.GetTool( ply )
+		local tool		= ply:GetTool( ConstraintEditor.Mode )
 		transferMode	= tool and tool:GetClientNumber( "transfer_mode", 1 ) or 1
 	end
 
 	local constrsReplacements = {}
 
-	-- Don't let ply access entities he shouldn't
-	if sanitize then ConstraintEditor.SanitizeConstrData( newConstrData, ply ) end
-
 	for _, constr in pairs( constrs ) do
 
-		local constrData, desc = ConstraintEditor.GetConstrData( constr )
+		local newConstrData = dataIsShared and newConstrsData or newConstrsData[constr]
+		if not newConstrData then continue end
 
+		local desc, constrType = ConstraintEditor.GetConstrDescriptor( constr )
 		-- For each new constraint, we need a copy of the new data since it often
 		-- has to be completed with the old data specific to each constraint.
-		local newConstrDataCopy = {}
-		for k, v in pairs( newConstrData ) do
-			newConstrDataCopy[k] = v
+		local newConstrDataCopy		= {}
+		local isChanged				= false
+
+		-- Copy then sanitize and complete the new data (using string keys)
+		for i, arg in ipairs( desc.Args ) do
+
+			local val		= constr[arg]
+			local newVal	= newConstrData[i]
+
+			if newVal == nil then
+				newVal = newConstrData[arg]
+			end
+
+			if newVal == nil then
+				newVal = val
+			elseif isentity( newVal ) then
+				-- Can the player tool this entity ?
+				newVal = ConstraintEditor.AccessEntity( ply, v, 3 ) or val
+			end
+
+			if isentity( newVal ) and newVal ~= NULL and newVal:GetClass() == "gmod_anchor" then
+				-- Without this, sliders get deleted if they are constrained to the world.
+				newVal = duplicator.CreateEntityFromTable( ply, duplicator.CopyEntTable( newVal ) )
+			elseif not isChanged and newVal ~= val then
+				isChanged = true
+			end
+
+			newConstrDataCopy[arg] = newVal
 		end
-
-		-- Make sure we use str keys
-		ConstraintEditor.TransformConstrDataKeys( newConstrDataCopy, desc, false, true )
-
-		local isChanged = ConstraintEditor.CompleteConstrData( constrData, newConstrDataCopy, desc, ply )
 
 		if delete and not isChanged then continue end
 
@@ -580,13 +619,15 @@ function ConstraintEditor.CreateConstrsFromConstrs( constrs, newConstrData, ply,
 		-- TODO BUG IMPORTANT: the line below causes constraints tied to make spherical ents to revert to their unchanged entities
 		if restoreBehavior and isChanged then restoreConstrBehaviorAfterEntsChange( constrData, newConstrDataCopy, BuildDupeInfo, transferMode ) end
 
-		if delete then
-			removeOldConstrIfNeeded( constr, newConstrDataCopy )
+		if delete then removeOldConstrIfNeeded( constr, newConstrDataCopy ) end
+
+		newConstrDataCopy.constrID	= constr:GetCreationID()
+		newConstrDataCopy.Type		= newConstrData.Type or constrType
+
+		local newConstr = ConstraintEditor.CreateConstr( newConstrDataCopy, BuildDupeInfo, desc.Func, ply, not delete, not delete )
+		if newConstr and newConstr:IsValid() then
+			constrsReplacements[constr] = newConstr
 		end
-
-		newConstrDataCopy.constrID = constrData.constrID
-
-		constrsReplacements[constr] = ConstraintEditor.CreateConstr( newConstrDataCopy, BuildDupeInfo, desc.Func, ply, not delete, not delete )
 
 	end
 
@@ -617,8 +658,6 @@ function ConstraintEditor.ReplaceConstrs( constrsReplacements, ply, delete, setE
 	local unregisterNow	= delete and setEdited
 
 	for constr, newConstr in pairs( constrsReplacements ) do
-
-		if not ( isentity( newConstr ) and newConstr:IsValid() ) or constr == newConstr then continue end
 
 		local newConstrID = ConstraintEditor.RegisterConstr( newConstr )
 

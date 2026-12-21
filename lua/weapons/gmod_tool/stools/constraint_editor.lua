@@ -1,38 +1,12 @@
 local mode = TOOL.Mode
 ConstraintEditor.Mode = mode
 
---[[
-if SERVER then
-
-	local flags = bit.bor( FCVAR_ARCHIVE, FCVAR_NOTIFY, FCVAR_REPLICATED )
-
-	-- Create server console variables here.
-
-	flags = nil
-]]
 
 if CLIENT then
 
-	TOOL.Category	= "Constraints"
-	TOOL.Name		= "Constraint Editor"
-
-	TOOL.Information = {
-		{ name = "left0",		stage = 0 },
-		{ name = "left",		stage = 1 },
-		{ name = "left",		stage = 2 },
-		{ name = "left_shift",	stage = 1,	icon = "gui/lmb.png" },
-		{ name = "left_shift",	stage = 2,	icon = "gui/lmb.png" },
-		{ name = "right",		stage = 1 },
-		{ name = "right",		stage = 2 },
-		{ name = "right_shift",	stage = 1,	icon = "gui/rmb.png" },
-		{ name = "right_shift",	stage = 2,	icon = "gui/rmb.png" },
-		{ name = "reload1",		stage = 1 },
-		{ name = "reload2",		stage = 2 },
-		--{ name = "reload1_use", stage = 1 },
-		--{ name = "reload2_use", stage = 2 },
-	}
-
-	TOOL.ClientConVar = {
+	TOOL.Category		= "Constraints"
+	TOOL.Name			= "Constraint Editor"
+	TOOL.ClientConVar	= {
 		["hud_constr_type_display"]	= "name",
 		["hud_show_ids"]			= 1,
 		["hud_show_lines"]			= 1,
@@ -44,166 +18,190 @@ if CLIENT then
 		["hud_always_show"]			= 0,
 	}
 
-	local t = "tool." .. mode .. "."
-	local function l( ... )
-		local a = { ... }
-		if #a == 2 then table.insert( a, 1, t ) elseif #a < 2 then return end
-		language.Add( a[1] .. a[2], a[3] )
+	local information	= {
+		{
+			{ name = "left0" }
+		},
+		{
+			{ name = "left" },
+			{ name = "left_shift",	icon = "gui/lmb.png" },
+			{ name = "right",		icon = "gui/rmb.png" },
+			{ name = "right_shift" },
+			{ name = "reload1" },
+		},
+		{
+			{ name = "left"	},
+			{ name = "left_shift",	icon = "gui/lmb.png" },
+			{ name = "right",		icon = "gui/rmb.png" },
+			{ name = "right_shift" },
+			{ name = "reload2" },
+		}
+
+	}
+
+	function TOOL:UpdateInformation()
+		local constrBrowser	= ConstraintEditor.GetConstrBrowser()
+		local editMode		= IsValid( constrBrowser ) and constrBrowser.selectionData.editMode or ConstraintEditor.editModes.NONE
+		local id			= (
+			editMode ~= ConstraintEditor.editModes.NONE and 3
+			or next( ConstraintEditor.constrs ) and 2
+			or 1
+		)
+
+		self.Information = information[id]
 	end
 
-	l( "listname", "Constraint Editor" )
-	l( "name", TOOL.Name )
-	l( "desc", "Edit any constraint." )
-	l( "0" )
-	l( "left0", "Select an entity, letting you see its constraints" )
-	l( "left", "Set selection to a single constraint or entity" )
-	l( "left_shift", "+ " .. ( input.LookupBinding( "+speed" ) or "Sprint" ) .. ": Add/remove from selection a single constraint or entity" )
-	l( "right", "Delete the constraint you're looking at, or clear your selection" )
-	l( "right_shift", "+ " .. ( input.LookupBinding( "+speed" ) or "Sprint" ) .. ": Unselect all constraints linked to the entity you're looking at" )
-	l( "reload1", "Transfer all constraints from your entity selection to the entity you're looking at" )
-	l( "reload2", "Transfer selected constraint(s) to the entity you're looking at" )
-	--l( "reload1_use", "Transfer all constraints from the edited entity to the one you're looking at" )
-	--l( "reload2_use", "Transfer selected constraint from the edited entity to the one you're looking at" )
+	TOOL.Information		= information[1]
+	local languagePrefix	= "tool." .. mode .. "."
 
-	t, l = nil, nil
+	do
+		local function l( localPlaceholder, fulltext )
+			language.Add( languagePrefix .. localPlaceholder, fulltext )
+		end
 
-end
+		l( "listname", "Constraint Editor" )
+		l( "name", TOOL.Name )
+		l( "desc", "Edit any constraint." )
+		l( "left0", "Select an entity that has constraints to see them" )
+		l( "left", "Set selection to a single constraint or entity" )
+		l( "left_shift", "+ " .. ( input.LookupBinding( "+speed" ) or "Sprint" ) .. ": Select/unselect an extra constraint or entity" )
+		l( "right", "Delete a constraint, or clear your selection" )
+		l( "right_shift", "+ " .. ( input.LookupBinding( "+speed" ) or "Sprint" ) .. ": Ignore all constraints linked to an entity and unselect it" )
+		l( "reload1", "Transfer all constraints linked to your selected entities to a single entity" )
+		l( "reload2", "Transfer selected constraints from your selected entities to a single entity" )
+	end
+
+	local conVars = TOOL:BuildConVarList()
+
+	function TOOL.BuildCPanel( cPanel )
+
+		local hcol	= cPanel:GetSkin().Colours.Tree.Hover
+		local bgcol	= cPanel:GetSkin().Colours.Category.LineAlt.Button
+
+		cPanel:ToolPresets( mode, conVars )
+
+		cPanel:Help( language.GetPhrase( languagePrefix .. "desc" ) )
+
+		local settingsDForm = vgui.Create( "DForm", cPanel )
+		cPanel:AddItem( settingsDForm )
+
+			settingsDForm:SetLabel( "Visual settings" )
+			settingsDForm:SetPaintBackgroundEnabled( true )
+
+			function settingsDForm:Paint( w, h )
+				local hh = self:GetHeaderHeight()
+				local c = not self:GetExpanded()
+				draw.RoundedBoxEx( 4, 0, 0, w, hh, hcol, true, true, c, c )
+				draw.RoundedBoxEx( 8, 0, hh, w, h - hh + 5, bgcol, false, false, true, true )
+			end
+
+			settingsDForm:CheckBox(
+				"Always show",
+				mode .. "_hud_always_show"
+			):SetTooltip( "Show the HUD even when not holding the tool" )
+
+			settingsDForm:CheckBox( "Show entities' halos", mode .. "_hud_show_halos" )
+			settingsDForm:CheckBox( "Show constraints' IDs", mode .. "_hud_show_ids" )
+			local showLinesCheckBox = settingsDForm:CheckBox( "Show constraints' lines", mode .. "_hud_show_lines" )
+
+			local linesWidthSlider	= settingsDForm:NumSlider( "Minimum constraint lines width", mode .. "_hud_beam_width_min", 0.4, 20, 1 )
+
+			function showLinesCheckBox:OnChange( checked )
+				linesWidthSlider:SetEnabled( checked )
+			end
 
 
-function TOOL:LeftClick( trace )
+			local constrTypeDisplayComboBox, constrTypeLabel = settingsDForm:ComboBox( "Constraints types' display: ", mode .. "_hud_constr_type_display" )
+				constrTypeLabel:SetWide( 140 )
+				constrTypeDisplayComboBox:SetTall( 20 )
+				constrTypeDisplayComboBox:Dock( TOP )
+				constrTypeDisplayComboBox:SetSortItems( false )
+				constrTypeDisplayComboBox:AddChoice( "Hidden", "", false, "icon16/cross.png" )
+				constrTypeDisplayComboBox:AddChoice( "Icons", "icon", false, "icon16/color_swatch.png" )
+				constrTypeDisplayComboBox:AddChoice( "Abbreviated names", "abbr", false, "icon16/style.png" )
+				constrTypeDisplayComboBox:AddChoice( "Entire names", "name", false, "icon16/style_add.png" )
 
-	if SERVER then
+			local iconSizeSlider = settingsDForm:NumSlider( "Constraints types' icon size", mode .. "_hud_icon_size", 1, 20, 1 )
+
+			-- This is done like that and not with OnSelect because OnSelect
+			-- does not handle convar changes done without using the combo box
+			local oSV = constrTypeDisplayComboBox.SetValue
+			function constrTypeDisplayComboBox:SetValue( value )
+				oSV( self, value )
+				iconSizeSlider:SetEnabled( value == self:GetOptionTextByData( "icon" ) )
+			end
+
+		local transferModeComboBox = cPanel:ComboBox( "Entity transfer:", mode .. "_transfer_mode" )
+			transferModeComboBox:SetTall( 20 )
+			transferModeComboBox:Dock( TOP )
+			transferModeComboBox:AddChoice( "Preserve world positions", 1, false, "icon16/world.png" )
+			transferModeComboBox:AddChoice( "Preserve local positions (from target to destination entity)", 2, false, "icon16/house_link.png" )
+
+		local constrBrowser = vgui.Create( "constraint_editor_constraint_browser" )
+		cPanel:AddItem( constrBrowser )
+
+		cPanel.constrBrowser = constrBrowser
+
+		cPanel:InvalidateChildren( true )
+
+	end
+
+	function TOOL:LeftClick() return true end
+	function TOOL:RightClick() return true end
+	function TOOL:Reload() return true end
+
+else
+
+	function TOOL:LeftClick( trace )
+
 		ConstraintEditor.TryCleanupTables()
 
 		local ply = self:GetOwner()
+
 		if ConstraintEditor.NetStartWrite( ConstraintEditor.netTags.TOOLGUN_LEFT_CLICK, ply ) then
 			net.WriteEntity( trace.Entity )
 			net.Send( ply )
 		end
+
+		return true
+
 	end
 
-	return true
 
-end
+	function TOOL:RightClick( trace )
 
-
-function TOOL:RightClick( trace )
-
-	if SERVER then
 		ConstraintEditor.TryCleanupTables()
 
 		local ply = self:GetOwner()
+
 		if ConstraintEditor.NetStartWrite( ConstraintEditor.netTags.TOOLGUN_RIGHT_CLICK, ply ) then
 			net.WriteEntity( trace.Entity )
 			net.Send( ply )
 		end
+
+		return true
+
 	end
 
-	return true
 
-end
+	function TOOL:Reload( trace )
 
-
-function TOOL:Reload( trace )
-
-	if SERVER then
 		ConstraintEditor.TryCleanupTables()
+
 		local ply = self:GetOwner()
+
 		if ConstraintEditor.NetStartWrite( ConstraintEditor.netTags.TOOLGUN_RELOAD, ply ) then
 			net.WriteEntity( trace.Entity )
 			net.WriteUInt( trace.PhysicsBone or 0, ConstraintEditor.netBitCounts.PHYS_NUM )
 			net.Send( ply )
 		end
-	end
 
-	return true
+		return true
+
+	end
 
 end
 
-
-local conVars = CLIENT and TOOL:BuildConVarList() or nil
-
-
-function TOOL.BuildCPanel( cPanel )
-
-	local t = "tool." .. mode .. "."
-	local function l( ... )
-		local a = { ... }
-		if #a == 1 then table.insert( a, 1, t )
-		elseif #a < 1 then return end
-		return language.GetPhrase( a[1] .. a[2] )
-	end
-
-	local hcol	= cPanel:GetSkin().Colours.Tree.Hover
-	local bgcol	= cPanel:GetSkin().Colours.Category.LineAlt.Button
-
-	cPanel:ToolPresets( mode, conVars )
-
-	cPanel:Help( l( "desc" ) )
-
-	local settingsDForm = vgui.Create( "DForm", cPanel )
-	cPanel:AddItem( settingsDForm )
-
-		settingsDForm:SetLabel( "Visual settings" )
-		settingsDForm:SetPaintBackgroundEnabled( true )
-
-		function settingsDForm:Paint( w, h )
-			local hh = self:GetHeaderHeight()
-			local c = not self:GetExpanded()
-			draw.RoundedBoxEx( 4, 0, 0, w, hh, hcol, true, true, c, c )
-			draw.RoundedBoxEx( 8, 0, hh, w, h - hh + 5, bgcol, false, false, true, true )
-		end
-
-		settingsDForm:CheckBox(
-			"Always show",
-			mode .. "_hud_always_show"
-		):SetTooltip( "Show the HUD even when not holding the tool" )
-
-		settingsDForm:CheckBox( "Show entities' halos", mode .. "_hud_show_halos" )
-		settingsDForm:CheckBox( "Show constraints' IDs", mode .. "_hud_show_ids" )
-		local showLinesCheckBox = settingsDForm:CheckBox( "Show constraints' lines",	mode .. "_hud_show_lines" )
-
-		local linesWidthSlider	= settingsDForm:NumSlider( "Minimum constraint lines width", mode .. "_hud_beam_width_min", 0.4, 20, 1 )
-
-		function showLinesCheckBox:OnChange( checked )
-			linesWidthSlider:SetEnabled( checked )
-		end
-
-
-		local constrTypeDisplayComboBox, constrTypeLabel = settingsDForm:ComboBox( "Constraints types' display: ", mode .. "_hud_constr_type_display" )
-			constrTypeLabel:SetWide( 140 )
-			constrTypeDisplayComboBox:SetTall( 20 )
-			constrTypeDisplayComboBox:Dock( TOP )
-			constrTypeDisplayComboBox:SetSortItems( false )
-			constrTypeDisplayComboBox:AddChoice( "Hidden", "", false, "icon16/cross.png" )
-			constrTypeDisplayComboBox:AddChoice( "Icons", "icon", false, "icon16/color_swatch.png" )
-			constrTypeDisplayComboBox:AddChoice( "Abbreviated names", "abbr", false, "icon16/style.png" )
-			constrTypeDisplayComboBox:AddChoice( "Entire names", "name", false, "icon16/style_add.png" )
-
-		local iconSizeSlider = settingsDForm:NumSlider( "Constraints types' icon size", mode .. "_hud_icon_size", 1, 20, 1 )
-
-		-- This is done like that and not with OnSelect because OnSelect
-		-- does not handle convar changes done without using the combo box
-		local oSV = constrTypeDisplayComboBox.SetValue
-		function constrTypeDisplayComboBox:SetValue( value )
-			oSV( self, value )
-			iconSizeSlider:SetEnabled( value == self:GetOptionTextByData( "icon" ) )
-		end
-
-	local transferModeComboBox = cPanel:ComboBox( "Entity transfer:", mode .. "_transfer_mode" )
-		transferModeComboBox:SetTall( 20 )
-		transferModeComboBox:Dock( TOP )
-		transferModeComboBox:AddChoice( "Preserve world positions", 1, false, "icon16/world.png" )
-		transferModeComboBox:AddChoice( "Preserve local positions (from target to destination entity)", 2, false, "icon16/house_link.png" )
-
-	local constrBrowser = vgui.Create( "constraint_editor_constraint_browser" )
-	cPanel:AddItem( constrBrowser )
-
-	cPanel.constrBrowser = constrBrowser
-
-	cPanel:InvalidateChildren( true )
-
-end
 
 -- TODO: Check if freeze is produced only clientside when clicking on ent with lots of constraints
 -- It seems to be the case but i'm unsure if i need to check FrameTime or engine.TickInterval or something else serverside.

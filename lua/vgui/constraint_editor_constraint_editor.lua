@@ -188,7 +188,7 @@ end
 --	dataType (string): Text representing what we're editing, only for visual purpose
 function PANEL:CreateRows( properties, dataType )
 
-	--local rowName = self.editMode == ConstraintEditor.EditModes.SINGLE and "Constraint Properties - Individual edit" or "Constraint Properties - Batch edit"
+	--local rowName = self.editMode == ConstraintEditor.editModes.SINGLE and "Constraint Properties - Individual edit" or "Constraint Properties - Batch edit"
 	local rowName	= ( dataType or "Constraint" ) .. " Properties"
 	local values	= properties.values
 	local args		= properties.args

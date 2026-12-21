@@ -101,7 +101,7 @@ function PANEL:Init()
 		dataType	= "",
 		IDs			= {},
 		count		= 0,
-		mode		= ConstraintEditor.EditModes.None
+		mode		= ConstraintEditor.editModes.None
 	}
 
 	self:Clear()
@@ -127,7 +127,7 @@ function PANEL:UpdateEditMode()
 
 	local t			= self.selectionData
 	local editMode	= t.editMode
-	local EM		= ConstraintEditor.EditModes
+	local EM		= ConstraintEditor.editModes
 	local count		= table.Count( t.IDs )
 	t.count			= count
 	t.editMode		= ( count < 1 and EM.NONE ) or ( count == 1 and EM.SINGLE ) or EM.MANY
@@ -212,7 +212,7 @@ function PANEL:SelectIDs( selection, selectionDataType, elimination )
 		end
 	end
 
-	local EM = ConstraintEditor.EditModes
+	local EM = ConstraintEditor.editModes
 	local editModeChanged = self:UpdateEditMode()
 
 	-- Clear the editor now to prevent the user from accidentally sending current

@@ -1,4 +1,4 @@
-ConstraintEditor.EditModes = {
+ConstraintEditor.editModes = {
 	NONE	= 0,
 	SINGLE	= 1,
 	MANY	= 2
@@ -29,14 +29,15 @@ end
 function ConstraintEditor.CallSelectFuncOnConstraintBrowser( funcName, ... )
 
 	local constrBrowser = ConstraintEditor.GetConstrBrowser()
-	if not constrBrowser then return end
+	if not IsValid( constrBrowser ) then return end
 
 	-- The constraint browser function must return this stuff
 	local dataNeeded, IDs, editMode = constrBrowser[funcName]( constrBrowser, ... )
+	ConstraintEditor.UpdateToolInformation( constrBrowser )
 
 	if not dataNeeded then return end
 
-	ConstraintEditor.FillConstrEditor( next( IDs ), editMode == ConstraintEditor.EditModes.MANY )
+	ConstraintEditor.FillConstrEditor( next( IDs ), editMode == ConstraintEditor.editModes.MANY )
 
 end
 
