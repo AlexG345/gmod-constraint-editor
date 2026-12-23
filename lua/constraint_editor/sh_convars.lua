@@ -1,11 +1,11 @@
 CreateConVar(
 	"sv_constraint_editor_max_edit",
-	game.SinglePlayer() and "2048" or "32",
+	game.SinglePlayer() and "8192" or "32",
 	{ FCVAR_REPLICATED },
 	"The maximum amount of constraints that can be modified at once using constraint editor.",
-	-- 64 kB limit can theoretically be reached starting at 2665 constraints or so,
-	-- without taking into account how much space is taken by the new properties.
-	1, 2048
+	-- In the worst possible case, sending 21842 constraint IDs (and nothing else) can overflow the net buffer.
+	-- This never happens as there's a max of around 8000 entities.
+	1, 8192
 )
 
 -- CreateConVar(
@@ -22,5 +22,5 @@ CreateConVar(
 	game.SinglePlayer() and "4" or "1",
 	{ FCVAR_REPLICATED },
 	"The maximum amount of constraints that can be duplicated at once using constraint editor.",
-	0, 2048
+	0, 4096
 )

@@ -16,7 +16,7 @@ CreateConVar(
 
 
 local NT				= ConstraintEditor.netTags
-local BIT_COUNT			= ConstraintEditor.netBitCounts
+local BIT_COUNT			= ConstraintEditor.netBitCount
 
 
 function ConstraintEditor.NetTargetIsValid( tar )
@@ -77,22 +77,19 @@ function ConstraintEditor.FillEditorWithConstr( constr, ply, getDefault )
 
 	if not desc then return end
 
-	local constrData = { Type = constrType }
-
-	if getDefault then
-		for i, arg in ipairs( desc.Args ) do
-			constrData[i] = ConstraintEditor.GetConstrArgDefault( arg, constrType )
-		end
-	else
-		constrData.constrID = constr:GetCreationID()
-		for i, arg in ipairs( desc.Args ) do
-			-- TODO: should we grab default argument in case this is nil (as was done before) ?
-			constrData[i] = constr[arg]
-		end
-	end
-
 	if ConstraintEditor.NetStartWrite( NT.FILL_CONSTR_EDITOR, ply ) then
-		ConstraintEditor.NetWriteTable( { constrData, desc.Args } )
+
+		local getter = getDefault
+			and function( arg ) return ConstraintEditor.GetConstrArgDefault( arg, constrType ) end
+			or function( arg ) return constr[arg] end
+
+		net.WriteUInt( #desc.Args, ConstraintEditor.netBitCount.CONSTR_ARGS )
+
+		for i, arg in ipairs( desc.Args ) do
+			net.WriteString( arg )
+			ConstraintEditor.NetWriteType( getter( arg ) )
+		end
+
 		net.Send( ply )
 	end
 end
@@ -205,7 +202,14 @@ ConstraintEditor.netFunctions = {
 
 	[NT.UPDATE_CONSTRS] = function( ply )
 
-		local newConstrData = ConstraintEditor.NetReadTable()
+		local bitCount		= BIT_COUNT.CONSTR_ARGS
+		local editCount		= net.ReadUInt( bitCount )
+		local newConstrData = {}
+
+		for i = 1, editCount do
+			newConstrData[net.ReadUInt( bitCount )] = ConstraintEditor.NetReadType()
+		end
+
 		local constrs, constrCount = getNetConstrs( ply )
 		ConstraintEditor.CreateConstrsFromConstrs( constrs, newConstrData, ply, true, true, true, true )
 
@@ -230,7 +234,7 @@ ConstraintEditor.netFunctions = {
 
 		local constrs, constrCount	= getNetConstrs( ply )
 		local newEnt				= ConstraintEditor.AccessEntity( ply, net.ReadEntity(), 3 )
-		local newBone				= net.ReadUInt( ConstraintEditor.netBitCounts.PHYS_NUM )
+		local newBone				= net.ReadUInt( ConstraintEditor.netBitCount.PHYS_NUM )
 
 		local editedEnts = ConstraintEditor.GetEditedEntities( ply ) or {}
 		if not ( newEnt and editedEnts ) then return end
@@ -261,13 +265,14 @@ ConstraintEditor.netFunctions = {
 	[NT.TRANSFER_ALL_CONSTRS] = function( ply )
 
 		local newEnt	= ConstraintEditor.AccessEntity( ply, net.ReadEntity(), 3 )
-		local newBone	= net.ReadUInt( ConstraintEditor.netBitCounts.PHYS_NUM )
+		local newBone	= net.ReadUInt( ConstraintEditor.netBitCount.PHYS_NUM )
 
 		local editedEnts = ConstraintEditor.GetEditedEntities( ply )
 		if not ( newEnt and editedEnts ) then return end
 
 		local attachsChange	= {}
 		local attachChange	= { ent = newEnt, bone = newBone }
+
 		for ent in pairs( editedEnts ) do
 			attachsChange[ent] = attachChange
 		end

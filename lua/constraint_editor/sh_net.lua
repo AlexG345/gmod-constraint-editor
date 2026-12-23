@@ -49,69 +49,38 @@ ConstraintEditor.netTags = {
 -- end
 
 
--- Returns how many bits are needed to represent the given
+-- Returns how many bits are needed to represent the given number as an unsigned integer
 local function getUIntBitCount( number )
 	return math.max(1, math.ceil( math.log( number + 1, 2 ) ) )
 end
 
 
-ConstraintEditor.netBitCounts = {
+ConstraintEditor.netBitCount	= {
 	TAG			= getUIntBitCount( table.Count( ConstraintEditor.netTags ) - 1 ),
-	ENT_ID		= getUIntBitCount( 8192 ),		-- Up to 8192 entities can exist. This means indexes probably go up to 8191, but i use 8192 to be safe (even if it's one more bit)
+	ENT_ID		= MAX_EDICT_BITS,				-- Up to 8192 entities can exist. This means indexes probably go up to 8191, but i use 8192 to be safe (even if it's one more bit)
 	CREATION_ID	= getUIntBitCount( 10000000 ),	-- https://wiki.facepunch.com/gmod/Entity:GetCreationID
-	PHYS_NUM	= getUIntBitCount( 128 ),		-- 128 bones per entity max (TODO: needs source)
+	PHYS_NUM	= getUIntBitCount( 127 ),		-- 128 bones per entity max (TODO: needs source)
+	CONSTR_ARGS = getUIntBitCount( 100 ),		-- arbitrary (it's often at most around 15)
 }
-local BIT_COUNT = ConstraintEditor.netBitCounts
-BIT_COUNT.BIT_COUNT_CREATION_ID = getUIntBitCount( BIT_COUNT.CREATION_ID )
+local BIT_COUNT					= ConstraintEditor.netBitCount
+BIT_COUNT.BIT_COUNT_CREATION_ID	= getUIntBitCount( BIT_COUNT.CREATION_ID )
 
 
-local function netWriteType( v )
-	local t = IsColor( v ) and TYPE_COLOR or TypeID( v )
-	net.WriteUInt( t, 8 )
-	ConstraintEditor.netWriteFuncs[t]( v )
+local netWriteFuncs	= setmetatable( {
+	[TYPE_VECTOR]	= function( t, v ) net.WriteUInt( t, 8 ) ConstraintEditor.NetWritePreciseVector( v ) end,
+}, { __index = net.WriteVars } )
+
+local netReadFuncs	= setmetatable( {
+	[TYPE_VECTOR]	= function() return ConstraintEditor.NetReadPreciseVector() end,
+}, { __index = net.ReadVars } )
+
+function ConstraintEditor.NetWriteType( v )
+	local typeID = IsColor( v ) and TYPE_COLOR or TypeID( v )
+	netWriteFuncs[typeID]( typeID, v )
 end
 
-
-local function netReadType()
-	local t = net.ReadUInt( 8 )
-	return ConstraintEditor.netReadFuncs[t]()
-end
-
-
--- Works about the same as net.WriteTable but uses ConstraintEditor.NetReadPreciseVector
-function ConstraintEditor.NetWriteTable( tab, seq )
-	if seq then
-		local len = #tab
-		net.WriteUInt( len, 14 ) -- with a 64 kB limit per message you won't be able to write more than 8192 items
-		for i = 1, len do
-			netWriteType( tab[i] )
-		end
-	else
-		for k, v in pairs( tab ) do
-			netWriteType( k )
-			netWriteType( v )
-		end
-		-- End of table
-		netWriteType( nil )
-	end
-end
-
-
--- Works about the same as net.ReadTable but uses ConstraintEditor.NetReadPreciseVector
-function ConstraintEditor.NetReadTable( seq )
-	local tab = {}
-	if seq then
-		for i = 1, net.ReadUInt( 14 ) do
-			tab[ i ] = netReadType()
-		end
-	else
-		while true do
-			local k = netReadType()
-			if ( k == nil ) then break end
-			tab[ k ] = netReadType()
-		end
-	end
-	return tab
+function ConstraintEditor.NetReadType()
+	return netReadFuncs[net.ReadUInt( 8 )]()
 end
 
 
@@ -130,9 +99,7 @@ end
 -- Returns:
 --	vec (Vector)
 function ConstraintEditor.NetReadPreciseVector()
-	vec = Vector()
-	for i = 1, 3 do vec[i] = net.ReadFloat() end
-	return vec
+	return Vector( net.ReadFloat(), net.ReadFloat(), net.ReadFloat() )
 end
 
 
@@ -185,31 +152,3 @@ function ConstraintEditor.NetWriteConstrIDs( constrIDs, addCount )
 	end
 
 end
-
-
-ConstraintEditor.netWriteFuncs = {
-	[TYPE_NIL]			= function() end,
-	[TYPE_STRING]		= net.WriteString,
-	[TYPE_NUMBER]		= net.WriteDouble,
-	[TYPE_TABLE]		= ConstraintEditor.NetWriteTable,
-	[TYPE_BOOL]			= net.WriteBool,
-	[TYPE_ENTITY]		= net.WriteEntity,
-	[TYPE_VECTOR]		= ConstraintEditor.NetWritePreciseVector,
-	[TYPE_ANGLE]		= net.WriteAngle,
-	[TYPE_MATRIX]		= net.WriteMatrix,
-	[TYPE_COLOR]		= net.WriteColor,
-}
-
-
-ConstraintEditor.netReadFuncs = {
-	[TYPE_NIL]			= function() end,
-	[TYPE_STRING]		= net.ReadString,
-	[TYPE_NUMBER]		= net.ReadDouble,
-	[TYPE_TABLE]		= ConstraintEditor.NetReadTable,
-	[TYPE_BOOL]			= net.ReadBool,
-	[TYPE_ENTITY]		= net.ReadEntity,
-	[TYPE_VECTOR]		= ConstraintEditor.NetReadPreciseVector,
-	[TYPE_ANGLE]		= net.ReadAngle,
-	[TYPE_MATRIX]		= net.ReadMatrix,
-	[TYPE_COLOR]		= net.ReadColor,
-}

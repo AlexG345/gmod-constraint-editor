@@ -14,21 +14,14 @@ local PANEL = {}
 
 function PANEL:Init()
 
-	self.dataPerConstrType = {}
-
-	local h, s, v	= ColorToHSV( self:GetSkin().Colours.Properties.Column_Selected )
-	h = h - 70
-	v = v - 0.15
-	s = s + 0.5
-
-	self.selectColor	= HSVToColor( h, s, v )
-	self.selectColor.a	= 150
-
-	self.hiddenColor	= Color( 100, 100, 100, 100 )
-
-	self.constrNodes	= {}
-
-	self.defaultIcon	= "icon16/cog_add.png"
+	self.defaultIcon		= "icon16/cog_add.png"
+	self.dataPerConstrType	= {}
+	self.constrNodes		= {}
+	self.hiddenColor		= Color( 100, 100, 100, 100 )
+	local h, s, v			= ColorToHSV( self:GetSkin().Colours.Properties.Column_Selected )
+	self.selectColor		= HSVToColor( h - 70, s + 0.5, v - 0.15 )
+	self.selectColor.a		= 150
+	self:SetTall( 180 )
 
 end
 
@@ -141,16 +134,16 @@ function PANEL:AddConstrToNode( constrTypeNode, constrID )
 end
 
 
-function PANEL:RegisterConstrs( surfaceConstrsData )
+function PANEL:RegisterConstrs( constrsPreview )
 
-	if not istable( surfaceConstrsData ) then return end
+	if not istable( constrsPreview ) then return end
 
-	for constrType, constrsData in pairs( surfaceConstrsData ) do
+	for constrType, constrsData in pairs( constrsPreview ) do
 
 		local data = self:getDataPerConstrType( constrType, true )
 		local node = data.panel
 
-		for constrID, _ in pairs( constrsData ) do
+		for constrID in pairs( constrsData ) do
 			if not self.constrNodes[constrID] then
 				self.constrNodes[constrID] = self:AddConstrToNode( node, constrID )
 			end

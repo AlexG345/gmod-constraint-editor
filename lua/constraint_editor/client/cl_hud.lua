@@ -145,6 +145,8 @@ function ConstraintEditor.DrawHUD()
 		sortByDepthAndFindHoveredConstr( hud3DConstrsData, hud2DConstrsData, iconSize )
 	end
 
+	cam.IgnoreZ( true )
+
 	for constrType, constrDatas in pairs( ConstraintEditor.constrs ) do
 
 		if ConstraintEditor.HiddenConstrTypes[constrType] then continue end
@@ -175,8 +177,6 @@ function ConstraintEditor.DrawHUD()
 				local beamColStart	= beamCols and beamCols.start or lineColor
 				local beamColEnd	= beamCols and beamCols.final or lineColor
 
-				-- render.OverrideDepthEnable( weight > 2, true )
-				render.OverrideDepthEnable( true, true )
 				render.SetColorMaterial()
 
 				render.StartBeam( vertexCount )
@@ -196,8 +196,6 @@ function ConstraintEditor.DrawHUD()
 				end
 
 				render.EndBeam()
-
-				render.OverrideDepthEnable( false )
 
 			end
 
@@ -223,14 +221,12 @@ function ConstraintEditor.DrawHUD()
 					if not halos[col] then halos[col] = {} end
 
 					halos[col][ent] = ent -- avoid duplicates by using ent as key
-
 				end
-
 			end
-
 		end
-
 	end
+
+	cam.IgnoreZ( false )
 
 
 	if showConstrTypeAsIcon then
@@ -289,39 +285,34 @@ function ConstraintEditor.DrawHUD()
 end
 
 
+local function getWorldPos( ent, bone, mat, lPos )
+	if bone > 0 then
+		ent:CopyBoneMatrix( bone, mat )
+		return mat * lPos
+	else
+		return ent:LocalToWorld( lPos )
+	end
+end
+
+
 function extractEntAndPosData( constrType, constrData )
 
-	local ent1, ent2, bone1, bone2, LPos1, LPos2, WPos1, WPos2, LocalAxis = unpack( constrData, 1, 9 )
+	local ent1, ent2, bone1, bone2, localToFirst, lPos1, lPos2, wPos1, wPos2 = unpack( constrData, 1, 9 )
 
-	if not ( isentity( ent1 ) and isentity( ent2 ) and ent1 ~= NULL and ent2 ~= NULL ) then return end
+	if ent1 == NULL or ent2 == NULL then return end
 
-	local mat1 = bone1 == 0 and ent1:GetWorldTransformMatrix() or ent1:GetBoneMatrix( ent1:TranslatePhysBoneToBone( bone1 ) )
-	local mat2 = bone2 == 0 and ent2:GetWorldTransformMatrix() or ent2:GetBoneMatrix( ent2:TranslatePhysBoneToBone( bone2 ) )
+	local mat1, mat2	= Matrix(), Matrix()
+	local pos2			= lPos2 and getWorldPos( localToFirst and ent1 or ent2, bone2, mat2, lPos2 )
+	local pos1			= lPos1 and getWorldPos( ent1, bone1, mat1, lPos1 ) or not pos2 and ent1:GetPos()
 
-	local pos1, pos2
-
-	if ent1:IsWorld() then
-		pos1 = LPos1 or LPos2
-	else
-		pos1 = mat1 * ( LPos1 or vector_origin )
+	if not ( pos1 and pos2 ) then
+		local replacement	= ( pos1 or pos2 ) - 100 * vector_up
+		pos1, pos2			= pos1 or replacement, pos2 or replacement
 	end
 
-	if LocalAxis and not ent1:IsWorld() then
-		pos2 = mat1 * LocalAxis
-	elseif ent2:IsWorld() then
-		pos2 = LPos2 or LPos1 or pos1 - 100 * vector_up
-	else
-		pos2 = mat2 * ( LPos2 or vector_origin )
-	end
-
-	if not pos1 then
-		pos1 = pos2 - 100 * vector_up
-	end
-
-	local positions				= { pos1, WPos1 }
-	positions[#positions + 1]	= WPos2
+	local positions				= { pos1, wPos1 }
+	positions[#positions + 1]	= wPos2
 	positions[#positions + 1]	= pos2
-
 
 	return { ent1, ent2 }, positions
 

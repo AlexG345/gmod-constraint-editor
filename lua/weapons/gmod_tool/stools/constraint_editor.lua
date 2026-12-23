@@ -80,20 +80,12 @@ if CLIENT then
 
 		cPanel:ToolPresets( mode, conVars )
 
-		cPanel:Help( language.GetPhrase( languagePrefix .. "desc" ) )
-
 		local settingsDForm = vgui.Create( "DForm", cPanel )
 		cPanel:AddItem( settingsDForm )
 
 			settingsDForm:SetLabel( "Visual settings" )
 			settingsDForm:SetPaintBackgroundEnabled( true )
-
-			function settingsDForm:Paint( w, h )
-				local hh = self:GetHeaderHeight()
-				local c = not self:GetExpanded()
-				draw.RoundedBoxEx( 4, 0, 0, w, hh, hcol, true, true, c, c )
-				draw.RoundedBoxEx( 8, 0, hh, w, h - hh + 5, bgcol, false, false, true, true )
-			end
+			settingsDForm:SetExpanded( false )
 
 			settingsDForm:CheckBox(
 				"Always show",
@@ -192,7 +184,7 @@ else
 
 		if ConstraintEditor.NetStartWrite( ConstraintEditor.netTags.TOOLGUN_RELOAD, ply ) then
 			net.WriteEntity( trace.Entity )
-			net.WriteUInt( trace.PhysicsBone or 0, ConstraintEditor.netBitCounts.PHYS_NUM )
+			net.WriteUInt( trace.PhysicsBone or 0, ConstraintEditor.netBitCount.PHYS_NUM )
 			net.Send( ply )
 		end
 

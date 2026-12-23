@@ -13,7 +13,7 @@ end
 -- Register constraints so that they become visible and editable in the HUD and menu.
 --
 -- Arguments:
---	surfaceConstrsData (table): Table from the server, it should look like this:
+--	constrsPreview (table): Table from the server, it should look like this:
 --		{
 --			[constrType_1] = {
 --				[constrID_1] = {
@@ -23,14 +23,13 @@ end
 --			},
 --			etc...
 --		}
-function ConstraintEditor.RegisterConstrs( surfaceConstrsData )
+function ConstraintEditor.RegisterConstrs( constrsPreview )
 
-	table.Merge( ConstraintEditor.constrs, surfaceConstrsData )
+	table.Merge( ConstraintEditor.constrs, constrsPreview )
 
 	local constrBrowser	= ConstraintEditor.GetConstrBrowser()
 
-
-	if IsValid( constrBrowser ) then constrBrowser:RegisterConstrs( surfaceConstrsData ) end
+	if IsValid( constrBrowser ) then constrBrowser:RegisterConstrs( constrsPreview ) end
 
 	ConstraintEditor.UpdateToolInformation( constrBrowser )
 

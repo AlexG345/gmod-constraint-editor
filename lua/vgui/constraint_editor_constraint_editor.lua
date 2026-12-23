@@ -31,27 +31,34 @@ end
 ------------------------------------------------------
 
 
-local PANEL = {}
+local PANEL			= {}
+local headerMargin	= 4
 
 
 function PANEL:Init()
 
-	local editor = self
+	local editor		= self
+	local buttonWidth	= 100
+	local buttonHeight	= 24
 
-	local buttonWidth = 120
-	local buttonHeight = buttonWidth / 5
+	self:SetPaintBackground( false )
 
 	self.Properties = self:Add( "DProperties" )
-	self.Properties:Dock( FILL )
+
+	self.Properties:Dock( TOP )
 
 	local tileLayout	= self:Add( "DTileLayout" )
 	self.tileLayout		= tileLayout
-	tileLayout:Dock( BOTTOM )
+
+	tileLayout:Dock( TOP )
+	tileLayout:SetBaseSize( 1 )
 
 		local buttonCopyAll = self.tileLayout:Add( "DButton" )
+
 		buttonCopyAll:SetImage( "icon16/page_white_copy.png" )
-		buttonCopyAll:SetText( "Copy all values" )
+		buttonCopyAll:SetText( "Copy" )
 		buttonCopyAll:SetSize( buttonWidth, buttonHeight )
+		buttonCopyAll:SetTooltip( "Copy all the values to your clipboard" )
 
 		function buttonCopyAll:DoClick()
 			editor:CopyProperties( editor.editedProperties, editor.cachedProperties )
@@ -59,31 +66,36 @@ function PANEL:Init()
 		end
 
 		local buttonCopyEdited = self.tileLayout:Add( "DButton" )
+
 		buttonCopyEdited:SetImage( "icon16/page_copy.png" )
-		buttonCopyEdited:SetText( "Copy edited values" )
+		buttonCopyEdited:SetText( "Copy edited" )
 		buttonCopyEdited:SetSize( buttonWidth, buttonHeight )
+		buttonCopyEdited:SetTooltip( "Copy all the values that you modified to your clipboard" )
 
 		function buttonCopyEdited:DoClick()
 			editor:CopyProperties( editor.editedProperties )
 			editor.buttonPaste:SetEnabled( editor:CanPaste() )
 		end
 
-		local buttonPaste = self.tileLayout:Add( "DButton" )
-		self.buttonPaste = buttonPaste
+		local buttonPaste	= self.tileLayout:Add( "DButton" )
+		self.buttonPaste	= buttonPaste
+
 		buttonPaste:SetImage( "icon16/page_paste.png" )
 		buttonPaste:SetText( "Paste" )
 		buttonPaste:SetSize( buttonWidth, buttonHeight )
+		buttonPaste:SetEnabled( false )
+		buttonPaste:SetTooltip( "Paste the values from your clipboard" )
 
 		function buttonPaste:DoClick()
 			editor:SafeSetProperties( editor.copiedProperties )
 		end
 
-		buttonPaste:SetEnabled( false )
-
 		local buttonCache = self.tileLayout:Add( "DButton" )
+
 		buttonCache:SetImage( "icon16/page_refresh.png" )
-		buttonCache:SetText( "Reset to cache" )
+		buttonCache:SetText( "Reset" )
 		buttonCache:SetSize( buttonWidth, buttonHeight )
+		buttonCache:SetTooltip( "Reset all the values to unmodified ones" )
 
 		function buttonCache:DoClick()
 			local b = editor.cacheComparing
@@ -91,9 +103,6 @@ function PANEL:Init()
 			editor:SafeSetProperties( editor.cachedProperties )
 			editor:EnableCacheComparing( b )
 		end
-
-	tileLayout:SetBaseSize( buttonHeight )
-
 
 	self.typeRestoreFuncs = {
 		[TYPE_BOOL]		= tobool,
@@ -111,12 +120,6 @@ function PANEL:Init()
 	self:EnableCacheComparing( true )
 
 end
-
-
--- function PANEL:PerformLayout( width, height )
--- 	self.vDivider:DoConstraints()
--- 	self.vDivider:SetTopMin(100)
--- end
 
 
 -- Enable or disable cache comparing. If cache comparing is enabled, values
@@ -169,12 +172,27 @@ end
 function PANEL:Clear()
 
 	self.Properties:Clear()
-	self.rows = {}
-
-	self.cachedProperties = self:GetEmptyProperties()
-	self.editedProperties = self:GetEmptyProperties()
 	self.tileLayout:SetVisible( false )
 
+	self.rows				= {}
+	self.cachedProperties	= self:GetEmptyProperties()
+	self.editedProperties	= self:GetEmptyProperties()
+
+end
+
+
+function PANEL:PerformLayout( width, height )
+
+	local parent		= self:GetParent()
+	local row			= self.rows[1]
+	local rowHeight		= IsValid( row ) and row:GetTall() or 0
+
+	self.Properties:SetTall(
+		math.min(
+			#self.rows * rowHeight + headerMargin,
+			parent:GetTall() - self:GetY() - self.tileLayout:GetTall() - select( 4, parent:GetDockPadding() )
+		)
+	)
 end
 
 
@@ -188,24 +206,28 @@ end
 --	dataType (string): Text representing what we're editing, only for visual purpose
 function PANEL:CreateRows( properties, dataType )
 
-	--local rowName = self.editMode == ConstraintEditor.editModes.SINGLE and "Constraint Properties - Individual edit" or "Constraint Properties - Batch edit"
-	local rowName	= ( dataType or "Constraint" ) .. " Properties"
+	local editor	= self
 	local values	= properties.values
 	local args		= properties.args
+	local category	= ""
+	local cat		= self.Properties:GetCategory( category, true )
+
+	-- these are internal elements: we must check if they do exist (in a future update they might not)
+	if cat.Container then cat.Container:DockMargin( 0, headerMargin, 0, 0 ) end
+	if cat.Expand then cat.Expand:SetVisible( false ) end
+	if cat.Header then cat.Header:SetVisible( false ) end
 
 	if next( args ) ~= nil then
 		self.tileLayout:SetVisible( true )
 	end
 
-	--local colGreen	= Color( 140, 220, 100, 100 )
-	--local colGreen	= Color( 200, 120, 60, 255 )
 	local function changeHSV( col )
 		local h, s, v = ColorToHSV( col )
 		return HSVToColor( h - 70, s + 0.5, v - 0.15 )
 	end
 
-	local col = changeHSV( self:GetSkin().Colours.Properties.Column_Selected )
-	col.a = 150
+	local col	= changeHSV( self:GetSkin().Colours.Properties.Column_Selected )
+	col.a		= 150
 
 
 	for i, arg in ipairs( args ) do
@@ -213,18 +235,15 @@ function PANEL:CreateRows( properties, dataType )
 		local rowValue				= values[i]
 		local rowType				= IsColor( rowValue ) and TYPE_COLOR or TypeID( rowValue )
 		local rowTypeRestoreFunc	= self.typeRestoreFuncs[rowType]
-
-		local rowControl	= (
+		local rowControl			= (
 			( IsColor( rowValue ) and "constraint_editor_color" )
 			or ( isbool( rowValue ) and "Boolean" )
 			or ( isBind( arg ) and "constraint_editor_binder" )
 			or "Generic"
 		)
 
-		local editor = self
-
-		local row = self.Properties:CreateRow( rowName, arg )
-		self.rows[i] = row
+		local row		= self.Properties:CreateRow( category, arg )
+		self.rows[i]	= row
 
 			row:Setup( rowControl, { readonly = not rowTypeRestoreFunc } )
 
@@ -237,18 +256,25 @@ function PANEL:CreateRows( properties, dataType )
 
 			function row:SetValue( newValue, newValueIsProperlyTyped, setInnerValue )
 
-				if not newValueIsProperlyTyped then newValue = rowTypeRestoreFunc( newValue ) end
+				if not newValueIsProperlyTyped then
+					newValue = rowTypeRestoreFunc( newValue )
+				end
+
 				local newString = customToString( newValue )
 
 				-- If this is a vector it'll get rounded (to 2 decimals or so iirc) which we don't want.
 				-- Using a string works just as good if not better for all non-color values.
-				if setInnerValue then row.Inner:SetValue( newString ) end
+				if setInnerValue then
+					row.Inner:SetValue( newString )
+				end
 
-				-- Better to check for the string instead of the actual value because users input a string...
+
 				local edited = true
+
 				if editor.cacheComparing then
-					local cachedValue = editor.cachedProperties.values[i]
-					edited = ( customToString( cachedValue ) ~= newString ) or ( cachedValue ~= newValue )
+					-- We compare values as string because users input a string
+					local cachedValue	= editor.cachedProperties.values[i]
+					edited				= customToString( cachedValue ) ~= newString or cachedValue ~= newValue
 				end
 
 				self:SetPaintBackgroundEnabled( edited )
@@ -264,37 +290,34 @@ function PANEL:CreateRows( properties, dataType )
 
 			end
 
-			--row:SetValue( value, true, true )
-
 			local isEntity	= rowType == TYPE_ENTITY
-			local isBone	= ( not isEntity ) and ( rowType == TYPE_NUMBER and string.find( arg, "Bone" ) )
+			local isBone	= not isEntity and rowType == TYPE_NUMBER and string.find( arg, "Bone" )
 
 			if isEntity or isBone then
 
-				local strings	= isEntity and { "Entity", "entity" } or isBone and { "PhysicsBone", "physics bone" }
-				local key, text	= strings[1], strings[2]
-
-				local buttonSwitch = row:Add( "DButton" )
-
-					row.Button = buttonSwitch
+				local strings		= isEntity and { "Entity", "entity" } or isBone and { "PhysicsBone", "physics bone" }
+				local key, text		= strings[1], strings[2]
+				local height		= row:GetTall()
+				local buttonSwitch	= row:Add( "DButton" )
+				row.Button			= buttonSwitch
 
 					buttonSwitch:SetImage( "icon16/eye.png" )
 					buttonSwitch:SetText( "Switch " .. text )
 					buttonSwitch:SetTooltip( "Switch this " .. text .. " to the one you're looking at." )
-
-					buttonSwitch:DockMargin(0, 1, 1, 1)
+					buttonSwitch:DockMargin( 0, 1, 1, 1 )
 					buttonSwitch:Dock(RIGHT)
-					local height = row:GetTall()
 					buttonSwitch:SetSize( 2 * height, height )
 
 					function buttonSwitch:DoClick()
 						row:SetValue( LocalPlayer():GetEyeTrace()[key], true, true )
 					end
 
-					local oldPL = row.PerformLayout
-					function row:PerformLayout()
-						oldPL( self )
-						self.Button:SetWide( self:GetWide() * 0.1 )
+					do
+						local og = row.PerformLayout
+						function row:PerformLayout()
+							og( self )
+							self.Button:SetWide( self:GetWide() * 0.1 )
+						end
 					end
 
 			end

@@ -13,37 +13,41 @@ local PANEL = {}
 function PANEL:Init()
 
 	local constrBrowser = self
+	local buttonWidth	= 70
+	local buttonHeight	= 24
 
-	local buttonWidth = 140
-	local buttonHeight = buttonWidth / 5
+	self:SetTall( 500 )
+	self:DockPadding( 2, 2, 2, 2 )
+
+	local constraintTree	= self:Add( "constraint_editor_constraint_tree" )
+	self.constraintTree		= constraintTree
+
+	constraintTree:Dock( TOP )
+
+	local constraintEditor	= self:Add( "constraint_editor_constraint_editor" )
+	self.constraintEditor	= constraintEditor
+
+	constraintEditor:Dock( FILL )
 
 	self.m_label = self:Add( "DLabel" )
+
 	self.m_label:Dock( TOP )
 	self.m_label:SetContentAlignment( 5 )
 	self.m_label:SetDark( true )
 
-	local hDivider = self:Add( "DHorizontalDivider" )
-	hDivider:SetDividerWidth( 5 )
-	hDivider:Dock( FILL )
-	hDivider:SetLeftMin( 90 )
-
-		local constraintTree = hDivider:Add( "constraint_editor_constraint_tree" )
-		hDivider:SetLeft( constraintTree )
-		self.constraintTree = constraintTree
-
-		local constraintEditor = hDivider:Add( "constraint_editor_constraint_editor" )
-		hDivider:SetRight( constraintEditor )
-		self.constraintEditor = constraintEditor
-
 	local tileLayout	= self:Add( "DTileLayout" )
-	self.tileLayout	= tileLayout
-	tileLayout:Dock( BOTTOM )
+	self.tileLayout		= tileLayout
+
+	tileLayout:DockMargin( 0, 0, 0, 4 )
+	tileLayout:Dock( TOP )
+	tileLayout:SetBaseSize( 1 )
 
 		local buttonApply	= tileLayout:Add( "DButton" )
 
 		buttonApply:SetImage( "icon16/table_go.png"  )
-		buttonApply:SetText( "Update Constraints" )
+		buttonApply:SetText( "Apply" )
 		buttonApply:SetSize( buttonWidth, buttonHeight )
+		buttonApply:SetTooltip( "Update the selected constraint(s) with your changes" )
 
 		function buttonApply:DoClick()
 			constrBrowser:UpdateServer()
@@ -54,8 +58,9 @@ function PANEL:Init()
 		self.buttonDuplicate = buttonDuplicate
 
 		buttonDuplicate:SetImage( "icon16/table_multiple.png" )
-		buttonDuplicate:SetText( "Duplicate Constraints" )
+		buttonDuplicate:SetText( "Duplicate" )
 		buttonDuplicate:SetSize( buttonWidth, buttonHeight )
+		buttonDuplicate:SetTooltip( "Create a copy of each selected constraint" )
 
 		function buttonDuplicate.DoClick()
 
@@ -78,8 +83,9 @@ function PANEL:Init()
 		local buttonDelete	= tileLayout:Add( "DButton" )
 
 		buttonDelete:SetImage( "icon16/table_delete.png" )
-		buttonDelete:SetText( "Delete Constraints" )
+		buttonDelete:SetText( "Delete" )
 		buttonDelete:SetSize( buttonWidth, buttonHeight )
+		buttonDelete:SetTooltip( "Delete the selected constraint(s)" )
 
 		function buttonDelete:DoClick()
 			if ConstraintEditor.NetStartWrite( NT.REMOVE_CONSTRS ) then
@@ -88,14 +94,6 @@ function PANEL:Init()
 			end
 		end
 
-	tileLayout:SetBaseSize( buttonHeight )
-
-	-- This uses the width of one of the constraint editor's buttons
-	hDivider:SetRightMin( self.constraintEditor.tileLayout:GetChild(1):GetWide() )
-
-	-- self.vDivider:SetBottomMin( buttonHeight * #self.tileLayout:GetChildren() )
-	-- self:SetTall( self.vDivider:GetTopMin() + self.vDivider:GetBottomMin() + 100 )
-	self:SetTall( 400 )
 
 	self.selectionData = {
 		dataType	= "",
@@ -223,8 +221,9 @@ function PANEL:SelectIDs( selection, selectionDataType, elimination )
 	end
 
 	local editingSomething = t.editMode ~= EM.NONE
+	self.tileLayout:SetVisible( editingSomething )
 
-	self.m_label:SetText( editingSomething and ( "Editing " .. t.count .. " " .. t.dataType .. " constraint(s)" ) or "" )
+	self.m_label:SetText( editingSomething and ( "Selected " .. t.count .. " " .. t.dataType .. " constraint(s)" ) or "" )
 
 	-- Either:
 	-- We passed from batch mode to single mode, or vice versa
@@ -294,7 +293,7 @@ end
 -- Register constraints so that they become visible and editable in the browser.
 --
 -- Arguments:
---	surfaceConstrsData (table): Table from the server, it should look like this:
+--	constrsPreview (table): Table from the server, it should look like this:
 --		{
 --			[constrType_1] = {
 --				[constrID_1] = _
@@ -302,19 +301,32 @@ end
 --			},
 --			etc...
 --		}
-function PANEL:RegisterConstrs( surfaceConstrsData )
-	self.constraintTree:RegisterConstrs( surfaceConstrsData )
+function PANEL:RegisterConstrs( constrsPreview )
+	self.constraintTree:RegisterConstrs( constrsPreview )
 end
 
 
 function PANEL:UpdateServer()
 
-	local constrIDs		= self.selectionData.IDs
+
 	local constrData	= self.constraintEditor:GetEditedValues()
+	local editCount		= table.Count( constrData )
+
+	if editCount == 0 then return end
+
+	local constrIDs		= self.selectionData.IDs
+	local bitCount		= ConstraintEditor.netBitCount.CONSTR_ARGS
 
 	if ConstraintEditor.NetStartWrite( NT.UPDATE_CONSTRS ) then
 		-- constrData is not sequential because edited values can skip indexes (e.g. the user only edited the properties of id 1 and 4)
-		ConstraintEditor.NetWriteTable( constrData )
+
+		net.WriteUInt( editCount, bitCount )
+
+		for i, value in pairs( constrData ) do
+			net.WriteUInt( i, bitCount )
+			ConstraintEditor.NetWriteType( value )
+		end
+
 		ConstraintEditor.NetWriteConstrIDs( constrIDs )
 		net.SendToServer()
 	end

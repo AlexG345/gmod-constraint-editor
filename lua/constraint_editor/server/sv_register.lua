@@ -166,7 +166,7 @@ function ConstraintEditor.RegisterEditedEntity( ent, ply )
 	ConstraintEditor.RegisterConstrs( constrs )
 
 	if ConstraintEditor.NetStartWrite( NT.REGISTER_CONSTRS, ply ) then
-		ConstraintEditor.NetWriteSurfaceConstrsData( constrs )
+		ConstraintEditor.NetWriteConstrsPreview( constrs )
 		net.Send( ply )
 	end
 

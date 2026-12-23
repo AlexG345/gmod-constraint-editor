@@ -129,8 +129,7 @@ local function copyInfoFromConstrCreationTime( BuildDupeInfo )
 	if not BuildDupeInfo then return end
 	local newBuildDupeInfo = {}
 	for k, v in pairs( BuildDupeInfo ) do
-		if isvector( v ) then newBuildDupeInfo[k] = Vector( v )
-		elseif isangle( v ) then newBuildDupeInfo[k] = Angle( v ) end
+		newBuildDupeInfo[k] = isvector( v ) and Vector( v ) or isangle( v ) and Angle( v ) or v
 	end
 	return newBuildDupeInfo
 end
@@ -198,9 +197,9 @@ local function restoreConstrBehaviorAfterEntChange(
 	local otherBone		= newConstrData[boneKeys[otherEntIndex]] or 0
 
 	-- Get the positions and angles the old entities must be at during constraint creation
-	local mats = ConstraintEditor.GetMatricesFromConstrCreation( BuildDupeInfo, newConstrData, entKeys, boneKeys )
-	local hasInfo = istable( mats )
-	mats = mats or {}
+	local mats		= ConstraintEditor.GetMatricesFromConstrCreation( BuildDupeInfo, newConstrData, entKeys, boneKeys )
+	local hasInfo	= istable( mats )
+	mats			= mats or {}
 	-- TODO BUG IMPORTANT: pre fix this didn't work for MAKE SPHERICAL ents since they don't have builddupeinfo?
 	-- or {} was added since we don't stop anymore
 	-- if not mats then return end
@@ -242,9 +241,9 @@ end
 -- Attempts to modify data so that a new constraint created using constrData preserves a certain behavior despite having changed entities:
 --	with transferMode set to 1: Behavior preservation in World coordinates
 --	with transferMode set to 2: Behavior preservation from replacedEnt to newEnt Local coordinates
-local function restoreConstrBehaviorAfterEntsChange( constrData, newConstrData, BuildDupeInfo, transferMode )
+local function restoreConstrBehaviorAfterEntsChange( constr, newConstrData, BuildDupeInfo, transferMode )
 
-	if not ( constrData and newConstrData ) then return end
+	if not ( constr and newConstrData ) then return end
 
 	local entKeys	= ConstraintEditor.GetConstrEntKeys( newConstrData )
 	local boneKeys	= ConstraintEditor.GetConstrBoneKeys( newConstrData )
@@ -255,8 +254,8 @@ local function restoreConstrBehaviorAfterEntsChange( constrData, newConstrData, 
 	local replacements = {}
 	for entIndex, entKey in pairs( entKeys ) do
 
-		local boneKey	= boneKeys[entIndex]
-		local oldEnt, oldBone = constrData[entKey], constrData[boneKey]
+		local boneKey			= boneKeys[entIndex]
+		local oldEnt, oldBone	= constr[entKey], constr[boneKey]
 
 		replacements[entIndex] = {
 			old	= {
@@ -352,34 +351,37 @@ end
 --  Constraint Creation  --
 ---------------------------
 
+
 -- For some constraints, only one can exist per entities and bones combination.
--- This means that sometimes we have to remove the current constraints before "updating them" = creating new ones.
+-- This means that sometimes we have to remove existing constraints before "updating them" = creating new ones.
 local function removeOldConstrIfNeeded( constr, newConstrData )
 
-	local newConstrDataType = newConstrData.Type
-	if newConstrDataType ~= "Weld" and newConstrDataType ~= "NoCollide" then return end
+	local t1 = constr.Type
+	local t2 = newConstrData.Type or t1
 
-	local comparedKeys = { "Ent1", "Ent2", "Bone1", "Bone2" }
-	for _, k in ipairs( comparedKeys ) do
-		if constr[k] ~= newConstrData[k] then return end
+	if t1 ~= t2 or t1 ~= "Weld" and t1 ~= "NoCollide" then return end
+
+	local bones = {
+		[constr.Ent1] = constr.Bone1,
+		[constr.Ent2] = constr.Bone2
+	}
+
+	if (
+		bones[newConstrData.Ent1] ~= newConstrData.Bone1
+		or bones[newConstrData.Ent2] ~= newConstrData.Bone2
+	) then return end
+
+
+	if constr.deleteonbreak then
+		-- Without this ent1 still gets deleted on ent2 removal, though in some
+		-- unusual cases something else might've made ent2 delete ent1 on remove.
+		-- We ignore those cases here.
+		constr.Ent2:DontDeleteOnRemove( constr.Ent1 )
 	end
+	-- prevent finding it
+	constr.Ent1 = nil
+	constr:Remove()
 
-	local ent = constr.Ent1
-	if not ent.Constraints then return end
-
-	for k, v in pairs( ent.Constraints ) do
-		if v == constr then
-			if constr.deleteonbreak and not newConstrData.deleteonbreak then
-				-- Without this ent1 still gets deleted on ent2 removal, though in some
-				-- unusual cases something else might've made ent2 delete ent1 on remove.
-				-- We ignore those cases here.
-				constr.Ent2:DontDeleteOnRemove( ent )
-			end
-			ent.Constraints[k] = nil
-			constr:Remove()
-			break
-		end
-	end
 end
 
 
@@ -397,6 +399,7 @@ end
 --
 -- TODO: check if it's necessary to return more (e.g. for hydraulic constraint there can be 4 return values: phys_spring, keyframe_rope, gmod_winch_controller, phys_slideconstraint)
 local function createConstrBlindly( factory, constrData, ply, constrType )
+
 	local ok, constr, rope = pcall( factory, unpack( constrData, 1, #constrData ) )
 
 	if ply and not ( ok and constr ) then
@@ -418,6 +421,8 @@ local function createConstrBlindly( factory, constrData, ply, constrType )
 			ply:ChatPrint( "Constraint Editor (ERROR): Failed to " .. action .. " for unknown reasons!" )
 		end
 	end
+
+	if not ok then return end
 
 	return constr, rope
 end
@@ -539,31 +544,25 @@ function ConstraintEditor.CreateConstr( constrData, BuildDupeInfo, duplicatorFun
 end
 
 
--- Creates a new constraint by using an existing constraint and some given constraint data
--- What if the existing constraint had been created using different values? That's part of what this function tries to do.
--- Does safety checks for the given constraint data, can optionally delete the old constraint, update players menu...
+-- Creates new constraints based on existing constraints and using new properties
+-- This function tries to solve this problem: what would someone except if some existing constraints had been created using different values?
+-- This includes safety checks for the new properties, optionally deleting the existing constraint, updating the player's menu... and a lot more.
 
 -- Arguments:
---	constrs (table): The existing constraints the new ones will be based on
---	newConstrData (table): Partial or full constraint data for the new constraints
+--	constrs (table): Existing constraints
+--	newConstrsData (table): Either new properties or table whose keys are constraints and values new properties
 --	ply (Player): The player who's trying to create the new constraints
---	restoreBehavior (boolean): Try to restore the constraint behavior despite transfering the constraints to other entities
---	sanitize (boolean): Only if true, checks if entities inside newConstrData (arg) can be accessed by ply (arg)
---	delete (boolean): Only if true, deletes the old constraint in case of successful creation of the new constraint
---	setEdited (boolean): Only if true, makes ply (arg) edit the new constraint in case of its successful creation
+--	restoreBehavior (boolean): Try to restore the constraint behavior in case entities/bones were changed (= constraint transfer)
+--	sanitize (boolean): Check if entities in the new properties can be accessed by the player
+--	delete (boolean): Delete the old constraint each time a new constraint based on it was successfully created
+--	setEdited (boolean): Make the player select all sucessfully created constraints
 function ConstraintEditor.CreateConstrsFromConstrs( constrs, newConstrsData, ply, restoreBehavior, sanitize, delete, setEdited )
 
 	if next( constrs ) == nil then return end
-	local dataIsShared
-	do
-		local k = next( newConstrsData )
-		if k == nil then return end
-		-- Assume that if the key is not an entity (a constraint)
-		-- then the new data is the same for all constraints
-		dataIsShared = not isentity( k )
-	end
 
-
+	-- Assume that if the key is not an entity (a constraint)
+	-- then the new data is the same for all constraints
+	local dataIsShared = not isentity( next( newConstrsData ) )
 
 	-- If the constraints were "transferred" between entities, we might want to restore their behavior in some way.
 	local transferMode = 1
@@ -597,9 +596,9 @@ function ConstraintEditor.CreateConstrsFromConstrs( constrs, newConstrsData, ply
 
 			if newVal == nil then
 				newVal = val
-			elseif isentity( newVal ) then
+			elseif sanitize and isentity( newVal ) then
 				-- Can the player tool this entity ?
-				newVal = ConstraintEditor.AccessEntity( ply, v, 3 ) or val
+				newVal = ConstraintEditor.AccessEntity( ply, newVal, 3 ) or val
 			end
 
 			if isentity( newVal ) and newVal ~= NULL and newVal:GetClass() == "gmod_anchor" then
@@ -617,7 +616,7 @@ function ConstraintEditor.CreateConstrsFromConstrs( constrs, newConstrsData, ply
 		local BuildDupeInfo = copyInfoFromConstrCreationTime( constr.BuildDupeInfo )
 
 		-- TODO BUG IMPORTANT: the line below causes constraints tied to make spherical ents to revert to their unchanged entities
-		if restoreBehavior and isChanged then restoreConstrBehaviorAfterEntsChange( constrData, newConstrDataCopy, BuildDupeInfo, transferMode ) end
+		if restoreBehavior and isChanged then restoreConstrBehaviorAfterEntsChange( constr, newConstrDataCopy, BuildDupeInfo, transferMode ) end
 
 		if delete then removeOldConstrIfNeeded( constr, newConstrDataCopy ) end
 
@@ -650,7 +649,7 @@ function ConstraintEditor.ReplaceConstrs( constrsReplacements, ply, delete, setE
 	if next( constrsReplacements ) == nil then return end
 
 	if ConstraintEditor.NetStartWrite( NT.REGISTER_CONSTRS, ply ) then
-		ConstraintEditor.NetWriteSurfaceConstrsData( constrsReplacements )
+		ConstraintEditor.NetWriteConstrsPreview( constrsReplacements )
 		net.Send( ply )
 	end
 

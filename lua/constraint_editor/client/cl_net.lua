@@ -4,7 +4,7 @@
 
 
 local NT		= ConstraintEditor.netTags
-local BIT_COUNT = ConstraintEditor.netBitCounts
+local BIT_COUNT = ConstraintEditor.netBitCount
 
 
 -- Starts a net message with a tag and optional arguments.
@@ -111,7 +111,7 @@ ConstraintEditor.netFunctions = {
 	[NT.TOOLGUN_RELOAD] = function()
 
 		local ent	= net.ReadEntity() --LocalPlayer():GetEyeTrace().Entity
-		local bone	= net.ReadUInt( ConstraintEditor.netBitCounts.PHYS_NUM )
+		local bone	= net.ReadUInt( ConstraintEditor.netBitCount.PHYS_NUM )
 
 		local constrBrowser	= ConstraintEditor.GetConstrBrowser()
 		local constrIDs		= constrBrowser and constrBrowser.selectionData.IDs
@@ -121,14 +121,14 @@ ConstraintEditor.netFunctions = {
 			if ConstraintEditor.NetStartWrite( NT.TRANSFER_CONSTRS ) then
 				ConstraintEditor.NetWriteConstrIDs( constrIDs )
 				net.WriteEntity( ent )
-				net.WriteUInt( bone, ConstraintEditor.netBitCounts.PHYS_NUM )
+				net.WriteUInt( bone, ConstraintEditor.netBitCount.PHYS_NUM )
 				net.SendToServer()
 			end
 		else
 			-- Transfer all the constraints of the selected entities (except ent) to ent
 			if ConstraintEditor.NetStartWrite( NT.TRANSFER_ALL_CONSTRS ) then
 				net.WriteEntity( ent )
-				net.WriteUInt( bone, ConstraintEditor.netBitCounts.PHYS_NUM )
+				net.WriteUInt( bone, ConstraintEditor.netBitCount.PHYS_NUM )
 				net.SendToServer()
 			end
 		end
@@ -139,33 +139,47 @@ ConstraintEditor.netFunctions = {
 
 		-- TODO: magic number here
 		local constrTypeCount		= net.ReadUInt( 6 )
-		local surfaceConstrsData	= {}
+		local constrsPreview	= {}
 
 		local function readVec()
 			return net.ReadBool() and ConstraintEditor.NetReadPreciseVector() or nil
 		end
 
+		local bitsPhysNum		= BIT_COUNT.PHYS_NUM
+		local bitsCreationID	= BIT_COUNT.CREATION_ID
+
 		for _ = 1, constrTypeCount do
 
 			local constrType				= net.ReadString()
 			local constrTypeData			= {}
-			surfaceConstrsData[constrType]	= constrTypeData
+			constrsPreview[constrType]		= constrTypeData
 
 			for _ = 1, net.ReadUInt( BIT_COUNT.ENT_ID ) do
 
-				surfaceConstrsData[constrType][net.ReadUInt( BIT_COUNT.CREATION_ID )] = {
-					-- ent1, ent2
-					net.ReadEntity(), net.ReadEntity(),
-					-- bone1, bone2
-					net.ReadUInt( BIT_COUNT.PHYS_NUM ), net.ReadUInt( BIT_COUNT.PHYS_NUM ),
-					-- lPos1, lPos2, wPos1, wPos2, localAxis
-					readVec(), readVec(), readVec(), readVec(), readVec() -- TODO: should this be changed or not?
-				}
+				local data
+				local constrID						= net.ReadUInt( bitsCreationID )
+				local ent1, ent2					= net.ReadEntity(), net.ReadEntity()
+				local bone1, bone2					= net.ReadUInt( bitsPhysNum ), net.ReadUInt( bitsPhysNum )
+				local localToFirst					= net.ReadBool()
+				local lPos1, lPos2, wPos1, wPos2	= readVec(), readVec(), readVec(), readVec()
+
+				if ent1 and ent2 and ent1 ~= NULL and ent2 ~= NULL then
+					data = {
+						ent1, ent2,
+						bone1 == 0 and 0 or ent1:TranslatePhysBoneToBone( bone1 ),
+						bone2 == 0 and 0 or ent2:TranslatePhysBoneToBone( bone2 ),
+						localToFirst,
+						lPos1, lPos2, wPos1, wPos2
+					}
+				end
+
+				constrTypeData[constrID] = data or {}
+
 			end
 
 		end
 
-		ConstraintEditor.RegisterConstrs( surfaceConstrsData )
+		ConstraintEditor.RegisterConstrs( constrsPreview )
 
 	end,
 
@@ -183,12 +197,18 @@ ConstraintEditor.netFunctions = {
 
 	[NT.FILL_CONSTR_EDITOR] = function()
 
-		local data			= ConstraintEditor.NetReadTable()
+		local args, values = {}, {}
+
+		for i = 1, net.ReadUInt( BIT_COUNT.CONSTR_ARGS ) do
+			args[i]		= net.ReadString()
+			values[i]	= ConstraintEditor.NetReadType()
+		end
+
 		local constrBrowser = ConstraintEditor.GetConstrBrowser()
 		local constrEditor	= ConstraintEditor.GetConstrEditor()
 
-		if data and IsValid( constrEditor ) then
-			constrEditor:Fill( { values = data[1], args = data[2] }, constrBrowser.selectionData.dataType )
+		if IsValid( constrEditor ) then
+			constrEditor:Fill( { values = values, args = args }, constrBrowser.selectionData.dataType )
 		end
 
 	end,
