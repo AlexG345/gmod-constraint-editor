@@ -12,6 +12,29 @@
 local NT = ConstraintEditor.netTags
 
 
+
+
+---------------
+--  Helpers
+---------------
+
+
+local function getPhysIfRelevant( ent, bone )
+	local phys = bone and ent:GetPhysicsObjectCount() > 1 and ent:GetPhysicsObjectNum( bone )
+	return ( phys and phys:IsValid() and phys ) or nil
+end
+
+-- CC stands for 'Constraint Creation':
+local function getTransform( ent, phys, mats )
+	if phys then
+		return mats and mats[phys] or phys:GetPositionMatrix()
+	end
+	return mats and mats[ent] or ent:GetWorldTransformMatrix()
+end
+
+
+
+
 -------------------------------------------
 --  Constraint Data Position Transforms  --
 -------------------------------------------
@@ -37,33 +60,32 @@ local function LocalToLocalConstrData( constrData, mats, newEntities, newBones )
 
 		local boneKey	= boneKeys[i]
 
-		local ent		= constrData[entKey] or constrData[i]
-		local bone		= constrData[boneKey] or 0
+		local replacedEnt	= constrData[entKey] or constrData[i]
+		local replacedPhys	= getPhysIfRelevant( replacedEnt, constrData[boneKey] or 0 )
+		local newEnt		= newEntities and ( newEntities[entKey] or newEntities[i] )
+		local newBone		= newBones and ( newBones[boneKey] or newBones[i] )
+		if not newEnt then continue end
 
-		local phys		= ( ent:GetPhysicsObjectCount() > 1 ) and ent:GetPhysicsObjectNum( bone )
-		if not IsValid( phys ) then phys = nil end
-
-		local newEnt	= newEntities and ( newEntities[entKey] or newEntities[i] )
-		local newBone	= newBones and ( newBones[boneKey] or newBones[i] )
-		local newPhys	= newBone and ( newEnt:GetPhysicsObjectCount() > 1 ) and newEnt:GetPhysicsObjectNum( newBone )
-		if not IsValid( newPhys ) then newPhys = nil end
+		local newPhys		= getPhysIfRelevant( newEnt, newBone )
 
 		if newEnt then constrData[entKey] = newEnt end
 		if boneKey and newBone then constrData[boneKey] = newBone end
 
-		local mat		= ( phys and ( mats[phys] or phys:GetPositionMatrix() ) ) or mats[ent] or ent:GetWorldTransformMatrix()
-		local newMat	= ( newPhys and ( mats[newPhys] or newPhys:GetPositionMatrix() ) ) or mats[newEnt] or newEnt:GetWorldTransformMatrix()
+		local replacedCC	= getTransform( replacedEnt, replacedPhys, mats )
+		local newCC			= getTransform( newEnt, newPhys, mats )
 
-		if mat == newMat then continue end
+		if replacedCC == newCC then continue end
 
-		local transform = newMat:GetInverseTR()
-		transform:Mul( mat )
+
+		-- newCC * ( correction * localPos ) = replacedCC * localPos
+		-- newCC * correction = replacedCC
+		-- correction = newCC^-1 * replacedCC
+
+		local correction = newCC:GetInverseTR()
+		correction:Mul( replacedCC )
 
 		for _, posKey in pairs( posKeys[i] ) do
-
-			local localPos = constrData[posKey]
-			constrData[posKey] = transform * localPos
-
+			constrData[posKey] = correction * constrData[posKey]
 		end
 
 	end
@@ -74,7 +96,7 @@ end
 
 
 --------------------------------
---    BuildDupeInfo Helpers   --
+--	BuildDupeInfo Helpers   --
 --------------------------------
 
 
@@ -84,8 +106,9 @@ local function overwriteInfoFromConstrCreationTime( BuildDupeInfo, mats, entitie
 
 	table.Empty( BuildDupeInfo )
 
-	local entCount = #entities
 	if not IsValid( entities[1] ) then return end
+
+	local entCount = #entities
 
 	if entities[2] and entities[1] == entities[2] then return end
 
@@ -140,95 +163,137 @@ end
 ---------------------------
 
 
--- The replaced entity had specific transforms at constraint creation time, which might be different than its current ones
--- The difference between those transforms must be inherited by either the new entity or the other entity.
-local function inheritCorrection( mats, otherEnt, otherBone, newEnt, newBone, replacedEnt, replacedBone )
 
-	local replacedPhys	= replacedBone and ( replacedEnt:GetPhysicsObjectCount() > 1 ) and replacedEnt:GetPhysicsObjectNum( replacedBone )
-	if not IsValid( replacedPhys ) then replacedPhys = nil end
-	local from			= replacedPhys and replacedPhys:GetPositionMatrix() or replacedEnt:GetWorldTransformMatrix()
-	local to			= replacedPhys and mats[replacedPhys] or mats[replacedEnt]
 
-	if from ~= to then
-		-- Find the entity that can move, if any.
-		local correctedEnt = ( not newEnt:IsWorld() ) and newEnt or ( not otherEnt:IsWorld() ) and otherEnt or nil
-		if not correctedEnt then return end
-		local isOther = correctedEnt == otherEnt
 
-		-- Get the correction. It's different depending on which entity it's applied on.
-		if isOther then from, to = to, from end
-		local correction = to * from:GetInverseTR()
-
-		-- Save the new transform for the entity that got corrected.
-		mats[correctedEnt] = correction * ( mats[correctedEnt] or correctedEnt:GetWorldTransformMatrix() )
-
-		-- Get the new transform for the bone (physobj) that got corrected, if needed.
-		if correctedEnt:GetPhysicsObjectCount() > 1 then
-			local correctedPhys = correctedEnt:GetPhysicsObjectNum( isOther and otherBone or newBone )
-			-- TODO: might need to return from here if invalid phys? need to test if the constraint breaks or won't get created or something else if we keep going
-			if IsValid( correctedPhys ) then
-				mats[correctedPhys] = correction * ( mats[correctedPhys] or correctedPhys:GetPositionMatrix() )
-			end
-		end
-
+local function preMulMats( mats, ent, phys, mul )
+	mats[ent] = mul * getTransform( ent, nil, mats )
+	if phys then
+		mats[phys] = mul * getTransform( nil, phys, mats )
 	end
-
-	return true
-
 end
 
-
+-- World space transforms are saved at constraint creation time, per entity.
+-- We can't blindly gave that absolute transform to the new entity, a correction must be made.
+-- Sometimes the new entity cannot move (if it's the world) while the replaced one could:
+-- in that case we have to do some hacky stuff.
+--
+-- Also, note that physobjs are used instead of entities whenever advdupe2 does it =~ whenever an ent has more than 1 physobj
+-- This makes sense as constraints are between physobjs, meaning that restoring only the entity when it has more than 1 physobj would be ambiguous
+--
 -- Arguments:
 --	newConstrData (table): Table with the new values EXCEPT entities and bones
 local function restoreConstrBehaviorAfterEntChange(
 		newConstrData, BuildDupeInfo,
 		entIndex, replacement,
 		entKeys, boneKeys,
-		preserveLocalBehavior
+		transferMode
 	)
 
-	local oldEnt, oldBone	= replacement.old.ent, replacement.old.bone
-	local newEnt, newBone	= replacement.new.ent, replacement.new.bone
+	local replacedEnt, replacedBone	= replacement.old.ent, replacement.old.bone
+	local newEnt, newBone			= replacement.new.ent, replacement.new.bone
 
-	if not ( isentity( oldEnt ) and isentity( newEnt ) ) or ( oldEnt == newEnt and oldBone == newBone ) then return end
+	if not ( isentity( replacedEnt ) and isentity( newEnt ) ) or ( replacedEnt == newEnt and replacedBone == newBone ) then return end
 
 	local otherEntIndex = 1 + entIndex % 2
 	local otherEnt		= newConstrData[entKeys[otherEntIndex]] or game.GetWorld()
 	local otherBone		= newConstrData[boneKeys[otherEntIndex]] or 0
 
 	-- Get the positions and angles the old entities must be at during constraint creation
-	local mats		= ConstraintEditor.GetMatricesFromConstrCreation( BuildDupeInfo, newConstrData, entKeys, boneKeys )
-	local hasInfo	= istable( mats )
-	mats			= mats or {}
-	-- TODO BUG IMPORTANT: pre fix this didn't work for MAKE SPHERICAL ents since they don't have builddupeinfo?
-	-- or {} was added since we don't stop anymore
-	-- if not mats then return end
+	-- Remember that newConstrData has been modified beforehand to not contain new entities!
+	local mats			= ConstraintEditor.GetMatricesFromConstrCreation( BuildDupeInfo, newConstrData, entKeys, boneKeys ) or {}
 
-	if preserveLocalBehavior then
-		-- Do as if the new entity had the replaced entity transforms then make the constraint data local to the new entity
-		mats[newEnt] = mats[oldEnt]
-		LocalToLocalConstrData( newConstrData, mats, { newEnt, newEnt } )
-		mats[newEnt] = nil
+	local newPhys		= getPhysIfRelevant( newEnt, newBone )
+	local otherPhys		= getPhysIfRelevant( otherEnt, otherBone )
+	local replacedPhys	= getPhysIfRelevant( replacedEnt, replacedBone )
+
+	local replacedNow	= getTransform( replacedEnt, replacedPhys )
+	local replacedCC	= getTransform( replacedEnt, replacedPhys, mats )
+
+
+	local newCanMove	= not newEnt:IsWorld()
+	local otherCanMove	= not otherEnt:IsWorld()
+	local mustCorrect	= newEnt ~= otherEnt and ( newCanMove or otherCanMove ) and replacedNow ~= replacedCC
+	local moveableEnt	= newCanMove and newEnt or otherEnt
+	local moveablePhys	= newCanMove and newPhys or otherPhys
+
+	-- TODO: Find out if we should return here.
+	-- TODO: Should mats be emptied if we return?
+	-- if mustCorrect and not ( newCanMove or otherCanMove ) then return end
+
+	if mustCorrect then
+
+		-- From the perspective of new (and other) these two things are the same:
+		--	Moving/rotating new by how replaced would have been moved/rotated
+		--	Moving/rotating other in the 'inverse' of how replaced would have been moved/rotated
+		-- Of course from the world's perspective these two things are not the same, which can cause issues:
+		-- TODO: test with world and adv ballsockets, see what happens...
+		local to, from = replacedCC, replacedNow
+
+		if not newCanMove then to, from = from, to end
+
+		preMulMats( mats, moveableEnt, moveablePhys, to * from:GetInverseTR() )
+
+		-- replaced transforms are still used after! update them or things WILL go wrong
+		if not newCanMove then preMulMats( mats, replacedEnt, replacedPhys, to * from:GetInverseTR() ) end
 	end
 
-	-- TODO: the ent comparison is a fix for a bug where you transfer locally ent1 then transfer globally (world-pos) ent2 to the same ent
-	-- is this fix good or does this bug stem from another place?
-	local doInheritCorrection = hasInfo and ( newEnt ~= otherEnt )
-	if doInheritCorrection and not inheritCorrection( mats, otherEnt, otherBone, newEnt, newBone, oldEnt, oldBone ) then
-		return
-	end
+	-- TODO: this is broken
+	-- if preserveLocalBehavior is true:
+	--	restore like usual, THEN
+	--	parent the constraint to the replaced entity??
+	--	then directly set parent to new entity instead?
+	--	parent other to new and move new to old (90% sure this is true), more precisely:
+	--
+	--	if both can move:,
+	--		move newCC to replacedCC, other follows along replacedCC
+	--		correction = replacedCC * newCC^-1, premul to newCC, otherCC (this is what we do rn)
+	--
+	--	if only other can move:
+	-- 		move replacedCC to newCC, other follows along replacedCC
+	--		correction = newCC * replacedCC^-1, premul to replacedCC, otherCC (will break advbs angles?)
+	--
+	--	if only new can move:
+	-- 		move newCC to replacedCC, other cannot follow along so  WRONG?: < inverse correct newCC which means NOTHING happens! >
+	if transferMode == 3 then
+		-- preserve local behavior
 
-	if preserveLocalBehavior and not otherEnt:IsWorld() then
-		local newEntCurrentMat	= newEnt:GetWorldTransformMatrix()
-		local correction		= oldEnt:GetWorldTransformMatrix() * newEntCurrentMat:GetInverseTR()
-		mats[newEnt]			= correction * ( mats[newEnt] or newEntCurrentMat )
-		mats[otherEnt]			= correction * mats[otherEnt]
+		local correction
+
+		LocalToLocalConstrData( newConstrData, mats, { replacedEnt, replacedEnt } )
+		for _, entKey in ipairs( entKeys ) do
+			newConstrData[entKey]	= newEnt
+		end
+
+		local to, from = getTransform( replacedEnt, replacedPhys, mats ), getTransform( newEnt, newPhys, mats )
+
+		if not newCanMove then to, from = from, to end
+
+		correction = to * from:GetInverseTR()
+
+		if otherCanMove then
+			preMulMats( mats, otherEnt, otherPhys, correction )
+
+			if newCanMove then
+				preMulMats( mats, newEnt, newPhys, correction )
+			else
+				preMulMats( mats, replacedEnt, replacedPhys, correction )
+			end
+		end
 	end
 
 	local entities	= { [entIndex] = newEnt, [otherEntIndex] = otherEnt }
 	local bones		= { [entIndex] = newBone, [otherEntIndex] = otherBone }
 
-	LocalToLocalConstrData( newConstrData, mats, entities, bones )
+	if transferMode == 1 then
+		newConstrData[entKeys[entIndex]] = newEnt
+		newConstrData[boneKeys[entIndex]] = newBone or 0
+	else
+		LocalToLocalConstrData( newConstrData, mats, entities, bones )
+	end
+
+	mats[replacedEnt] = nil
+	if replacedPhys then mats[replacedPhys]	= nil end
 
 	overwriteInfoFromConstrCreationTime( BuildDupeInfo, mats, entities, bones )
 
@@ -248,8 +313,6 @@ local function restoreConstrBehaviorAfterEntsChange( constr, newConstrData, Buil
 	local entKeys	= ConstraintEditor.GetConstrEntKeys( newConstrData )
 	local boneKeys	= ConstraintEditor.GetConstrBoneKeys( newConstrData )
 	local update	= false
-
-	local preserveLocalBehavior = transferMode == 2
 
 	local replacements = {}
 	for entIndex, entKey in pairs( entKeys ) do
@@ -279,7 +342,7 @@ local function restoreConstrBehaviorAfterEntsChange( constr, newConstrData, Buil
 			newConstrData, BuildDupeInfo,
 			entIndex, replacements[entIndex],
 			entKeys, boneKeys,
-			preserveLocalBehavior
+			transferMode
 		) or update
 
 	end
@@ -501,7 +564,6 @@ function ConstraintEditor.CreateConstr( constrData, BuildDupeInfo, duplicatorFun
 
 	---------- WIRE HYDRAULICS (S) ----------
 	-- Prevent the usage of a possibly nonexistent hydraulic controller.
-	-- TODO: This should probably be in the sanitize function but would be a bit less efficient?
 	local wireController
 	if constrType == "WireHydraulic" then
 		wireController = constrData.MyCrtl and Entity( constrData.MyCrtl )

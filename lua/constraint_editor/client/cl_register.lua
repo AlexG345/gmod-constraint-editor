@@ -42,11 +42,11 @@ end
 --	A table whose keys are the constraint creation IDs of the constraints we want to unregister
 function ConstraintEditor.UnregisterConstrs( constrIDs )
 
-	for constrType, constrDatas in pairs( ConstraintEditor.constrs ) do
+	for constrType, constrs in pairs( ConstraintEditor.constrs ) do
 		for constrID, _ in pairs( constrIDs ) do
-			constrDatas[constrID] = nil
+			constrs[constrID] = nil
 		end
-		if not next( constrDatas) then
+		if not next( constrs ) then
 			ConstraintEditor.constrs[constrType] = nil
 		end
 	end

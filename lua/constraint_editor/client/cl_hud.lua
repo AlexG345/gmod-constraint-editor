@@ -100,12 +100,12 @@ function ConstraintEditor.DrawHUD()
 
 	surface.SetFont( fonts[1] )
 
-	for constrType, constrDatas in pairs( ConstraintEditor.constrs ) do
+	for constrType, constrsData in pairs( ConstraintEditor.constrs ) do
 
 		if ConstraintEditor.HiddenConstrTypes[constrType] then continue end
 
 		local preStr = showConstrTypeAsText and ( constrTypeDisplay == "name" and constrType or string.gsub( constrType, "(%u%l)%l*", "%1" ) ) or ""
-		for constrID, constrData in pairs( constrDatas ) do
+		for constrID, constrData in pairs( constrsData ) do
 
 			local entities, positions = extractEntAndPosData( constrType, constrData )
 			if not ( entities and entities[1] ) then return end
@@ -147,17 +147,17 @@ function ConstraintEditor.DrawHUD()
 
 	cam.IgnoreZ( true )
 
-	for constrType, constrDatas in pairs( ConstraintEditor.constrs ) do
+	for constrType, constrsData in pairs( ConstraintEditor.constrs ) do
 
 		if ConstraintEditor.HiddenConstrTypes[constrType] then continue end
 
-		local constrCount	= table.Count( constrDatas )
+		local constrCount	= table.Count( constrsData )
 		local visualData	= ConstraintEditor.dataPerConstrType[constrType]
 		local lineColor		= visualData and visualData.lineColor or color_black
 		-- local iconColor		= visualData and visualData.iconColor or color_white
 		-- local iconMaterial	= constrTypeDisplay == 1 and Material( visualData and visualData.icon or "" )
 
-		for constrID, constrData in pairs( constrDatas ) do
+		for constrID, constrData in pairs( constrsData ) do
 
 			local hud3DConstrData = hud3DConstrsData[constrID]
 			if not hud3DConstrData then continue end

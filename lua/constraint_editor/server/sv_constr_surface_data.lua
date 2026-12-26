@@ -1,4 +1,4 @@
--- TODO:	worst case scenario (sending N pulleys) we get a bit count of:
+-- TODO BUG IMPORTANT:	worst case scenario (sending N pulleys) we get a bit count of:
 --			56+453N, which overflows the buffer at 1157 constraints or so
 --			if we use net.WriteVector the cost can be reduced to 56+327N which means 1839 constraints max
 -- New all-in-one function since we always directly send surface constraint data to client and never use it elsewhere serverside

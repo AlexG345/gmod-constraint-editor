@@ -13,7 +13,7 @@ if CLIENT then
 		["hud_show_halos"]			= 1,
 		["hud_beam_width_min"]		= 1,
 		["hud_icon_size"]			= 12,
-		["transfer_mode"]			= 1,
+		["transfer_mode"]			= 2,
 		["transfer_delete"]			= 1,
 		["hud_always_show"]			= 0,
 	}
@@ -75,9 +75,6 @@ if CLIENT then
 
 	function TOOL.BuildCPanel( cPanel )
 
-		local hcol	= cPanel:GetSkin().Colours.Tree.Hover
-		local bgcol	= cPanel:GetSkin().Colours.Category.LineAlt.Button
-
 		cPanel:ToolPresets( mode, conVars )
 
 		local settingsDForm = vgui.Create( "DForm", cPanel )
@@ -104,30 +101,54 @@ if CLIENT then
 
 
 			local constrTypeDisplayComboBox, constrTypeLabel = settingsDForm:ComboBox( "Constraints types' display: ", mode .. "_hud_constr_type_display" )
-				constrTypeLabel:SetWide( 140 )
-				constrTypeDisplayComboBox:SetTall( 20 )
-				constrTypeDisplayComboBox:Dock( TOP )
-				constrTypeDisplayComboBox:SetSortItems( false )
-				constrTypeDisplayComboBox:AddChoice( "Hidden", "", false, "icon16/cross.png" )
-				constrTypeDisplayComboBox:AddChoice( "Icons", "icon", false, "icon16/color_swatch.png" )
-				constrTypeDisplayComboBox:AddChoice( "Abbreviated names", "abbr", false, "icon16/style.png" )
-				constrTypeDisplayComboBox:AddChoice( "Entire names", "name", false, "icon16/style_add.png" )
+
+			constrTypeLabel:SetWide( 140 )
+			constrTypeDisplayComboBox:SetTall( 20 )
+			constrTypeDisplayComboBox:Dock( TOP )
+			constrTypeDisplayComboBox:SetSortItems( false )
+			constrTypeDisplayComboBox:AddChoice( "Hidden", "", false, "icon16/cross.png" )
+			constrTypeDisplayComboBox:AddChoice( "Icons", "icon", false, "icon16/color_swatch.png" )
+			constrTypeDisplayComboBox:AddChoice( "Abbreviated names", "abbr", false, "icon16/style.png" )
+			constrTypeDisplayComboBox:AddChoice( "Entire names", "name", false, "icon16/style_add.png" )
 
 			local iconSizeSlider = settingsDForm:NumSlider( "Constraints types' icon size", mode .. "_hud_icon_size", 1, 20, 1 )
 
 			-- This is done like that and not with OnSelect because OnSelect
 			-- does not handle convar changes done without using the combo box
-			local oSV = constrTypeDisplayComboBox.SetValue
-			function constrTypeDisplayComboBox:SetValue( value )
-				oSV( self, value )
-				iconSizeSlider:SetEnabled( value == self:GetOptionTextByData( "icon" ) )
+			do
+				local og = constrTypeDisplayComboBox.SetValue
+				function constrTypeDisplayComboBox:SetValue( value )
+					og( self, value )
+					iconSizeSlider:SetEnabled( value == self:GetOptionTextByData( "icon" ) )
+				end
 			end
 
-		local transferModeComboBox = cPanel:ComboBox( "Entity transfer:", mode .. "_transfer_mode" )
-			transferModeComboBox:SetTall( 20 )
-			transferModeComboBox:Dock( TOP )
-			transferModeComboBox:AddChoice( "Preserve world positions", 1, false, "icon16/world.png" )
-			transferModeComboBox:AddChoice( "Preserve local positions (from target to destination entity)", 2, false, "icon16/house_link.png" )
+		local transferModeComboBox = cPanel:ComboBox( "Entity swapping:", mode .. "_transfer_mode" )
+
+		transferModeComboBox:SetTall( 20 )
+		transferModeComboBox:Dock( TOP )
+		transferModeComboBox:SetSortItems( false )
+		transferModeComboBox:AddChoice( "No behavior preserved", 1, false, "icon16/link_delete.png" )
+		transferModeComboBox:AddChoice( "Worldspace behavior preserved", 2, false, "icon16/world_link.png" )
+		transferModeComboBox:AddChoice( "Entity-relative behavior preserved", 3, false, "icon16/package_link.png" )
+		transferModeComboBox:SetTooltip( "Choose what happens when you change which entities a constraint is attached to." )
+
+
+		PrintTable(transferModeComboBox:GetChildren()[1]:GetChildren())
+
+		local transferHelpTexts = {
+			"Upon swapping entities, don't try to preserve any specific constraint behavior.",
+			"Upon swapping entities, preserve the world-relative constraint behavior.",
+			"Upon swapping entities, preserve the entity-relative constraint behavior (from old to new entity). This is experimental."
+		}
+		local transferHelp = cPanel:ControlHelp( "" )
+		do
+			local og = transferModeComboBox.SetValue
+			function transferModeComboBox:SetValue( value )
+				og( self, value )
+				transferHelp:SetText( transferHelpTexts[GetConVar( mode .. "_transfer_mode" ):GetInt()] or transferHelpTexts[1] )
+			end
+		end
 
 		local constrBrowser = vgui.Create( "constraint_editor_constraint_browser" )
 		cPanel:AddItem( constrBrowser )

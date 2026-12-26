@@ -233,14 +233,19 @@ function PANEL:CreateRows( properties, dataType )
 	for i, arg in ipairs( args ) do
 
 		local rowValue				= values[i]
-		local rowType				= IsColor( rowValue ) and TYPE_COLOR or TypeID( rowValue )
-		local rowTypeRestoreFunc	= self.typeRestoreFuncs[rowType]
 		local rowControl			= (
 			( IsColor( rowValue ) and "constraint_editor_color" )
+			or ( isBind( arg ) and "constraint_editor_binder" ) -- check this before next, sometimes binds are set to bools...
 			or ( isbool( rowValue ) and "Boolean" )
-			or ( isBind( arg ) and "constraint_editor_binder" )
 			or "Generic"
 		)
+
+		-- note that with this and a gmod_wheel entity, one motor can have 4 different binds at once
+		-- this is not really a problem, it could even be useful?
+		if isBind( arg ) and not isnumber( rowValue ) then values[i], rowValue = 0, 0 end
+
+		local rowType				= IsColor( rowValue ) and TYPE_COLOR or TypeID( rowValue )
+		local rowTypeRestoreFunc	= self.typeRestoreFuncs[rowType]
 
 		local row		= self.Properties:CreateRow( category, arg )
 		self.rows[i]	= row
@@ -250,9 +255,6 @@ function PANEL:CreateRows( properties, dataType )
 			function row:DataChanged( v )
 				self:SetValue( v )
 			end
-
-			-- TODO: this is not dependant on this element but vectors have less precisions than floats
-			-- might be a good idea to forget vectors and use only floats clientside?
 
 			function row:SetValue( newValue, newValueIsProperlyTyped, setInnerValue )
 
@@ -303,7 +305,7 @@ function PANEL:CreateRows( properties, dataType )
 
 					buttonSwitch:SetImage( "icon16/eye.png" )
 					buttonSwitch:SetText( "Switch " .. text )
-					buttonSwitch:SetTooltip( "Switch this " .. text .. " to the one you're looking at." )
+					buttonSwitch:SetTooltip( "Swap this " .. text .. " with the one you're looking at." )
 					buttonSwitch:DockMargin( 0, 1, 1, 1 )
 					buttonSwitch:Dock(RIGHT)
 					buttonSwitch:SetSize( 2 * height, height )
@@ -381,20 +383,6 @@ function PANEL:Fill( properties, dataType )
 	self:SetProperties( properties, true )
 
 	self:EnableCacheComparing( b )
-
-	--[[ TODO: add this back
-	if constrType then
-		local row = self.Properties:CreateRow( "Extra Information", "Type" )
-		row:Setup( "String", { readonly = true } )
-		row:SetValue( constrType )
-	end
-
-	if self.editCount > 0 then
-		local row = self.Properties:CreateRow( "Extra Information", "Constraint Count" )
-		row:Setup( "String", { readonly = true } )
-		row:SetValue( self.editCount )
-	end
-	]]
 
 end
 
